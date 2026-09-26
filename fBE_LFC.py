@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import logging
 import multiprocessing
 import os
 import sys
@@ -322,9 +323,6 @@ def solve_number_density(f_a, config):
 
     abundance = model.solve_nBE(config.x_lin, total_rate, Y0)
 
-    if abundance is None:
-        raise RuntimeError("solve_nBE did not converge for f_a={:.5e}".format(f_a))
-
     return np.array([abundance[-1]])
 
 
@@ -429,6 +427,12 @@ def pool_context():
         if method in available:
             return multiprocessing.get_context(method)
     return multiprocessing.get_context()
+
+
+def setup_logging():
+    """Show the solver's progress messages. Also the pool initializer, since
+    spawned workers do not inherit the parent's logging setup."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(message)s")
 
 
 def _pool_worker(payload):
@@ -564,7 +568,7 @@ def run_parts(args, config, f_vals):
              args.dry_run)
             for index in index_list
         ]
-        with pool_context().Pool(args.nproc) as pool:
+        with pool_context().Pool(args.nproc, initializer=setup_logging) as pool:
             for outcome in pool.imap_unordered(_pool_worker, payloads):
                 counts[outcome] += 1
     else:
@@ -581,6 +585,7 @@ def run_parts(args, config, f_vals):
 
 def main(argv=None):
     args = parse_args(argv)
+    setup_logging()
     config = build_config(args)
 
     print("Starting run for T_start/m_{} = {} (T_start = {:.4e} GeV)".format(

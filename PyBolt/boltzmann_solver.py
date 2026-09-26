@@ -1,7 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
-from . import constants as const
-from .cosmology import H_t, H, s_ent, gtilda, Y_x_eq, LOG10_T_TABLE_MIN
+from .cosmology import s_ent, Y_x_eq, LOG10_T_TABLE_MIN
 from .background import StandardCosmology
 from .processes import Process
 from scipy.integrate import solve_ivp
@@ -9,6 +8,9 @@ import time
 import logging
 import warnings
 from typing import Callable
+
+# Silent unless the caller configures logging, e.g. logging.basicConfig(level=logging.INFO).
+logger = logging.getLogger(__name__)
 
 P_TYPES = {"b": "boson", "f": "fermion", "m": "Maxwell-Boltzmann"}
 
@@ -31,7 +33,7 @@ def _check_q_grid(q: np.array) -> None:
 
 class Model:
     """
-    A class that defines a DM model with all the neccessary parameters and processes that are relevant for the DM phase-space evolution,
+    A class that defines a DM model with all the necessary parameters and processes that are relevant for the DM phase-space evolution,
     as well as a grid of x and q values that is used for the solution of the density and phase-space equations
 
     The phase-space solver evolves q^2 f(q), not f(q) itself: ``getSolution``,
@@ -66,10 +68,15 @@ class Model:
         mDM: float,
         g_dof: float,
         p_type: str = "m",
-        x: np.array = np.linspace(1.0, 10.0, 10),
-        q: np.array = np.linspace(0.1, 20.0, 10),
+        x: np.array = None,
+        q: np.array = None,
         background=None,
     ):
+        if x is None:
+            x = np.linspace(1.0, 10.0, 10)
+        if q is None:
+            q = np.linspace(0.1, 20.0, 10)
+
         if p_type not in P_TYPES:
             raise ValueError(
                 "p_type must be one of {}, got {!r}".format(
@@ -94,6 +101,7 @@ class Model:
         self._collision_terms = (
             []
         )  # list to store collision terms (as functions) provided by the user
+        self._Y = None  # solution of the nBE
 
     def getX(self) -> np.array:
         """ Returns the vector of x values in the grid """
@@ -109,6 +117,11 @@ class Model:
         """ Returns the solution of the fBE, q^2 f(q), as an Nx x Nq matrix """
 
         return self._f
+
+    def getAbundance(self) -> np.array:
+        """ Returns Y = n/s from the last solve_nBE, on the x grid passed to it """
+
+        return self._Y
 
     def getBackground(self):
         """ Returns the expansion history the model is being solved against """
@@ -240,8 +253,7 @@ class Model:
 
             return dfq_x
 
-        logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(message)s")
-        logging.info("Starting solve_fBE...")
+        logger.info("Starting solve_fBE...")
         start_time = time.time()
 
         # Solving a system of ODEs for each momentum mode
@@ -251,7 +263,7 @@ class Model:
             raise RuntimeError(f"solve_fBE integration failed: {fBE_sol.message}")
 
         total_time = time.time() - start_time
-        logging.info(f"solve_fBE completed in {total_time:.2f} seconds")
+        logger.info(f"solve_fBE completed in {total_time:.2f} seconds")
         self._f = np.transpose(fBE_sol.y)
 
     # ***************************************************************************************************
@@ -262,14 +274,14 @@ class Model:
         The comoving number density Boltzmann equation solver function that takes an array of x values, the Rate of the process under investigation and the initial comoving abundance Y0 to calculate an array of comoving densities Y for the corresponding values of x.
 
         Rate is called with x = m/T of this model; a Process.rate reads it as m1/T.
+        The result is also stored and returned by getAbundance(). Raises RuntimeError
+        if the integration fails.
 
         Authors: Maxim Laletin, Adam Gomułka
         """
         self._check_mass_scale(Rate)
         self._warn_below_dof_table(x)
 
-        # Setup logging
-        logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(message)s")
         start_time = time.time()
         last_log_time = start_time
         log_interval = 1  # Log every 1 second
@@ -282,7 +294,7 @@ class Model:
             if current_time - last_log_time >= log_interval:
                 elapsed_time = current_time - start_time
                 progress = (x - x_start) / (x_end - x_start) * 100
-                logging.info(
+                logger.info(
                     f"Progress: {x}/{x_end}, {progress:.2f}% - Elapsed time: {elapsed_time:.2f} seconds"
                 )
                 last_log_time = current_time
@@ -295,7 +307,7 @@ class Model:
                 - Y * self._bg.dln_sa3_dlnx(self._m / x) / x
             )
 
-        logging.info("Starting solve_nBE...")
+        logger.info("Starting solve_nBE...")
 
         # Solve the differential equation
         sol = solve_ivp(
@@ -310,13 +322,13 @@ class Model:
         )
 
         if not sol.success:
-            logging.error(f"Integration failed: {sol.message}")
-        else:
-            end_time = time.time()
-            total_time = end_time - start_time
-            logging.info(f"solve_nBE completed in {total_time:.2f} seconds")
+            raise RuntimeError(f"solve_nBE integration failed: {sol.message}")
 
-        return sol.y[0] if sol.success else None
+        total_time = time.time() - start_time
+        logger.info(f"solve_nBE completed in {total_time:.2f} seconds")
+        self._Y = sol.y[0]
+
+        return self._Y
 
 
     # ***************************************************************************************************

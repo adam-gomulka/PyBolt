@@ -41,6 +41,22 @@ def test_solve_fbe_raises_when_the_integration_fails(integration_fails):
         model.solve_fBE(np.zeros(30), {"method": "LSODA"})
 
 
+def test_solve_nbe_raises_when_the_integration_fails(integration_fails):
+    model = small_model()
+
+    with pytest.raises(RuntimeError, match="Required step size is too small"):
+        model.solve_nBE(np.linspace(1.0, 2.0, 5), lambda x, Y: 0.0 * Y, 1.0)
+    assert model.getAbundance() is None
+
+
+def test_solve_nbe_stores_the_abundance():
+    model = small_model()
+
+    Y = model.solve_nBE(np.linspace(1.0, 2.0, 5), lambda x, Y: 0.0 * Y, 1.0)
+
+    assert model.getAbundance() is Y
+
+
 def test_fbe_lfc_marks_a_failed_integration_as_failed_not_solved(
         tmp_path, integration_fails):
     args = fBE_LFC.parse_args(["--lepton", "muon", "--ratio", "1000", "--f_num", "5",

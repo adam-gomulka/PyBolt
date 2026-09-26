@@ -1,11 +1,10 @@
 import numpy as np
 from abc import ABC, abstractmethod
-from scipy.interpolate import interp1d, CubicSpline
+from scipy.interpolate import CubicSpline
 from scipy.special import kn  # Bessel function
-from scipy.integrate import quad, fixed_quad
-from .cosmology import Y_x_eq, Y_x_eq_massive, h_s, nmeq, npheq
+from scipy.integrate import quad
+from .cosmology import Y_x_eq, nmeq, npheq
 from .constants import e_g
-from tqdm import tqdm
 
 # Default number of x nodes in Process.tabulate. Over x in [1e-3, 30] this matches
 # adaptive quadrature to ~1e-7, the accuracy of the quadrature itself.
@@ -22,7 +21,7 @@ class Process(ABC):
     Base class for all the processes.
     """
 
-    def __init__(self, m1: float, g_1: float, coupling: float, simplify: bool = False, **kwargs):
+    def __init__(self, m1: float, g_1: float, coupling: float, simplify: bool = False):
         self._m1 = m1
         self._g_1 = g_1
         self._coupling = coupling

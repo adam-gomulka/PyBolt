@@ -52,9 +52,6 @@ h_s = lambda T: np.where(
     np.log10(T) > LOG10_T_TABLE_MAX, G_PLATEAU, hy_spline(np.log10(T))
 )
 
-# gx_probe = np.logspace(np.log10(gx[0]),np.log10(gx[-1]),100)
-gx_probe = np.linspace(gx[0], gx[-1], 100)
-
 # Creating a spline for log hs as a function of log T
 hslog = CubicSpline(dof_arr[:, 0] - 3, np.log10(hy))
 
