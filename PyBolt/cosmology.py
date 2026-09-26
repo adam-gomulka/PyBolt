@@ -40,6 +40,7 @@ hy_spline = CubicSpline(gx, hy)
 # Above the table (282 GeV) the dofs are clamped to the SM plateau, since cubic
 # extrapolation diverges. Below 1 MeV the splines still extrapolate.
 LOG10_T_TABLE_MAX = gx[-1]  # log10(T/GeV) of the last tabulated point
+LOG10_T_TABLE_MIN = gx[0]  # log10(T/GeV) of the first tabulated point
 G_PLATEAU = 106.75  # all SM dof relativistic
 
 

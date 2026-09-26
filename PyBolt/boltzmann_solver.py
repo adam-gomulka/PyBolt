@@ -1,12 +1,32 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from . import constants as const
-from .cosmology import H_t, H, s_ent, gtilda, Y_x_eq
+from .cosmology import H_t, H, s_ent, gtilda, Y_x_eq, LOG10_T_TABLE_MIN
 from .background import StandardCosmology
+from .processes import Process
 from scipy.integrate import solve_ivp
 import time
 import logging
+import warnings
 from typing import Callable
+
+P_TYPES = {"b": "boson", "f": "fermion", "m": "Maxwell-Boltzmann"}
+
+
+def _check_q_grid(q: np.array) -> None:
+    """The q derivative stencil needs at least 4 positive, uniformly spaced points."""
+
+    q = np.asarray(q, dtype=float)
+    if q.ndim != 1 or q.size < 4:
+        raise ValueError("q grid must be a 1D array of at least 4 points")
+    if np.any(q <= 0.0):
+        raise ValueError("q grid must be positive (the equations divide by q)")
+    dq = np.diff(q)
+    if dq[0] <= 0.0 or not np.allclose(dq, dq[0], rtol=1e-6, atol=0.0):
+        raise ValueError(
+            "q grid must be increasing and uniformly spaced, e.g. np.linspace; "
+            "the derivative in solve_fBE assumes a constant step"
+        )
 
 
 class Model:
@@ -14,11 +34,15 @@ class Model:
     A class that defines a DM model with all the neccessary parameters and processes that are relevant for the DM phase-space evolution,
     as well as a grid of x and q values that is used for the solution of the density and phase-space equations
 
+    The phase-space solver evolves q^2 f(q), not f(q) itself: ``getSolution``,
+    ``equilibriumFunction`` and the ``f``, ``feq`` passed to collision terms are all
+    q^2 times the distribution function.
+
     Parameters
     ----------
     m: float
-        The mass of the heaviest particle in the reaction involving the DM particle (sets the characteristic scale and the relation for x = m/T)
-        Note, that it is not necessarily the mass of the DM particle! [GeV]
+        The mass that sets x = m/T. Not necessarily the mass of the DM particle.
+        Processes read x as m1/T, so each process's m1 must equal m. [GeV]
     mDM: float
         The mass of DM particle [GeV]
     g_dof: float
@@ -28,7 +52,7 @@ class Model:
     x: np.array
         The initial grid of x=m/T values [1]
     q: np.array
-        The initial grid of DM momenta divided by T [1]
+        The initial grid of DM momenta divided by T; positive and uniformly spaced [1]
     background: Background
         The expansion history to solve against. Defaults to StandardCosmology, i.e.
         radiation domination with a conserved comoving entropy.
@@ -46,17 +70,20 @@ class Model:
         q: np.array = np.linspace(0.1, 20.0, 10),
         background=None,
     ):
+        if p_type not in P_TYPES:
+            raise ValueError(
+                "p_type must be one of {}, got {!r}".format(
+                    ", ".join("'{}' ({})".format(k, v) for k, v in P_TYPES.items()),
+                    p_type,
+                )
+            )
+        _check_q_grid(q)
+
         self._m = m
         self._mDM = mDM
         self._g = g_dof
         self._p_type = p_type
         self._bg = StandardCosmology() if background is None else background
-
-        if self._p_type not in {"f", "b", "m"}:
-            print(
-                "Incorrect particle type - should be either 'f' (fermion), 'b' (boson) or 'm' (classical). Setting the type to 'm' by default."
-            )
-            self._p_type = "m"
 
         self._x = x
         self._q = q
@@ -79,7 +106,7 @@ class Model:
         return self._q
 
     def getSolution(self) -> np.array:
-        """ Returns the solution of the fBE """
+        """ Returns the solution of the fBE, q^2 f(q), as an Nx x Nq matrix """
 
         return self._f
 
@@ -91,12 +118,14 @@ class Model:
     def changeGrid(self, x_new: np.array, q_new: np.array) -> None:
         """ Changes the x and q grid for the model """
 
+        _check_q_grid(q_new)
+
         self._x = x_new
         self._q = q_new
         self._f = np.zeros((np.size(x_new), np.size(q_new)), dtype=float)
 
     def equilibriumFunction(self, q: np.array) -> np.array:
-        """ Computes the equilibrium function for the DM spin type and a given vector of q values """
+        """ q^2 f_eq(q) for the DM spin type (massless), for a given vector of q values """
 
         match self._p_type:
             case "b":
@@ -107,9 +136,40 @@ class Model:
                 return q**2 * np.exp(-q)
 
     def addCollisionTerm(self, CollTerm) -> None:
-        """ Add a term to the collision integral """
+        """ Add a term to the collision integral.
 
+        CollTerm(x, q, f, feq) receives f and feq as q^2 times the distribution
+        function (see ``Process.collisionTerm``).
+        """
+
+        self._check_mass_scale(CollTerm)
         self._collision_terms.append(CollTerm)
+
+    def _check_mass_scale(self, term) -> None:
+        """Refuse a process whose m1 differs from m: it would read x = m/T as m1/T.
+
+        Only bound methods of a Process can be checked; plain functions are trusted.
+        """
+
+        process = getattr(term, "__self__", None)
+        if isinstance(process, Process) and not np.isclose(process._m1, self._m):
+            raise ValueError(
+                "{} has m1 = {:g} GeV but the model has m = {:g} GeV. Processes "
+                "read x as m1/T, so the two must be equal.".format(
+                    type(process).__name__, process._m1, self._m)
+            )
+
+    def _warn_below_dof_table(self, x: np.array) -> None:
+        """Warn if the run reaches T below the dof table, where g_rho and h_s are
+        extrapolated and miss e+e- annihilation."""
+
+        T_min = self._m / np.max(x)
+        if np.log10(T_min) < LOG10_T_TABLE_MIN:
+            warnings.warn(
+                "the run reaches T = {:.3g} GeV, below the dof table (1 MeV); g_rho "
+                "and h_s are extrapolated there and miss e+e- annihilation".format(T_min),
+                stacklevel=3,
+            )
 
     def _CI(self, x: float, q: float, f: float, feq: float) -> float:
         """ Full collision integral of the model (sum of all the collision terms provided by the user) """
@@ -123,11 +183,14 @@ class Model:
         The full Boltzmann equation solver function that takes an initial DM distribution (f0: np.array) and computes
         the distribution function for the x grid (x: np.array) and the collision term (a function of three variables: x,q and fq) in the given model
 
+        f0 and the stored solution are q^2 f(q).
+
         Authors: Maxim Laletin, Michal Lukawski
         """
 
         x = self._x
         q = self._q
+        self._warn_below_dof_table(x)
 
         # Sizes of x and q arrays
         sx = x.size
@@ -198,8 +261,13 @@ class Model:
         """
         The comoving number density Boltzmann equation solver function that takes an array of x values, the Rate of the process under investigation and the initial comoving abundance Y0 to calculate an array of comoving densities Y for the corresponding values of x.
 
+        Rate is called with x = m/T of this model; a Process.rate reads it as m1/T.
+
         Authors: Maxim Laletin, Adam Gomułka
         """
+        self._check_mass_scale(Rate)
+        self._warn_below_dof_table(x)
+
         # Setup logging
         logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(message)s")
         start_time = time.time()

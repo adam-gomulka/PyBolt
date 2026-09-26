@@ -38,7 +38,7 @@ class Process(ABC):
         Parameters
         ----------
         x: float
-            The inverse unit of temperature x = m/T
+            m1/T, with m1 this process's mass
         Y: float
             The comoving abundance of particle X at the given value of x
         """
@@ -50,16 +50,20 @@ class Process(ABC):
         """
         The collision term of particle X that enters the phase-space Boltzmann equation
 
+        Returns C[f]/T [GeV], with E (d/dt - H p d/dp) f = C[f] / (2 g_X). This is
+        the term for f itself; the solver multiplies it by q^2.
+
         Parameters
         ----------
         x: float
-            The inverse unit of temperature x = m/T [1]
+            m1/T, with m1 this process's mass (the model's m must equal m1) [1]
         q: np.array
             The vector of momenta of particle X divided by T [1]
         f: np.array
-            The distribution function of X particle (vector should be the same size as q) [1]
+            q^2 times the distribution function of X, the solver's variable
+            (same size as q) [1]
         feq: np.array
-            The corresponding equilibrium distribution of X particle [1]
+            q^2 times the equilibrium distribution of X [1]
         """
 
         pass
@@ -225,6 +229,7 @@ class DecayToX(Process): # 1 -> 2 decay where X is massless
             [x - q, x * self._mu * np.ones(q.shape), x**2 / 4 / q], axis=0
         )  # [1]
 
+        # f - feq is q^2 (f - f_eq), so the 1/q^3 is 1/q for the physical f.
         return (
             (2 * self._g_1 * self._Msquared * x / self._m1 / 8 / np.pi / q**3)
             * (np.log((1 + np.exp(-Elim1)) / (1 + np.exp(-Elim2))))
