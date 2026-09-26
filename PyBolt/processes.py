@@ -231,7 +231,7 @@ class DecayToX(Process): # 1 -> 2 decay where X is massless
         # f - feq is q^2 (f - f_eq), so the 1/q^3 is 1/q for the physical f.
         return (
             (2 * self._g_1 * self._Msquared * x / self._m1 / 8 / np.pi / q**3)
-            * (np.log((1 + np.exp(-Elim1)) / (1 + np.exp(-Elim2))))
+            * (np.log1p(np.exp(-Elim1)) - np.log1p(np.exp(-Elim2)))
             * (f - feq)
         )
 

@@ -1,6 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
-from .cosmology import s_ent, Y_x_eq, LOG10_T_TABLE_MIN
+from .cosmology import s_ent, LOG10_T_TABLE_MIN
 from .background import StandardCosmology
 from .processes import Process
 from scipy.integrate import solve_ivp
@@ -364,28 +364,18 @@ class Model:
         plt.show()
 
     def plotFinalPDF(self, ax=None, show=True, f_kwargs=None, eq_kwargs=None):
-        """ Plot the distribution function at the end of the evolution """
+        """ Plot the final q^2 f(q) against the equilibrium shape with the same number density """
 
-        # --- Defaults for styling ---
-        if f_kwargs is None:
-            f_kwargs = {}
-        if eq_kwargs is None:
-            eq_kwargs = {"linestyle": "--"}
-        
-        x_final = self._x[-1]
+        f_kwargs = {"label": "fBE solution", **(f_kwargs or {})}
+        eq_kwargs = {"linestyle": "--", "label": "equilibrium shape, same density",
+                     **(eq_kwargs or {})}
+
         f_final = self._f[-1, :]
         q = self._q
-        
-        Y_pde = (
-            self._g
-            * np.trapezoid(f_final, q)
-            * (self._m / x_final) ** 3
-            / 2
-            / np.pi**2
-            / s_ent(self._m / x_final)
-        )
-        
-        eq_norm = (Y_pde / Y_x_eq(self._m / x_final)) * self.equilibriumFunction(q)
+
+        # Normalised on the grid itself, so it holds for any g_dof and p_type.
+        eq_shape = self.equilibriumFunction(q)
+        eq_norm = eq_shape * np.trapezoid(f_final, q) / np.trapezoid(eq_shape, q)
 
         if ax is None:
             fig, ax = plt.subplots()
