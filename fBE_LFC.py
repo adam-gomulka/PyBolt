@@ -347,8 +347,11 @@ def header_for(config):
     return axion_grid.HEADER
 
 
-def run_serial(config, f_vals, output):
-    """Solve the whole grid into one file, appending as each f value finishes."""
+def run_serial(config, f_vals, output, solver=None):
+    """Solve the whole grid into one file, appending as each f value finishes.
+
+    ``solver(f_a, config)`` defaults to solve_for_mode.
+    """
     print("Writing results incrementally to {}...".format(output))
 
 
@@ -360,7 +363,7 @@ def run_serial(config, f_vals, output):
 
         for f_a in tqdm(f_vals, desc="Solving " + config.mode):
             try:
-                distribution = solve_for_mode(f_a, config)
+                distribution = (solver or solve_for_mode)(f_a, config)
             except Exception as error:
                 print("Error solving for f={:.2e}: {}".format(f_a, error),
                       file=sys.stderr)

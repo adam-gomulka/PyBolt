@@ -71,6 +71,9 @@ To use a reheating history instead, pass a background to the model, e.g.
 `fBE_LFC.py` solves a grid of $f_a$ values from the command line and writes the final
 spectra (or yields) to a file. See `python fBE_LFC.py --help`.
 
+`fBE_LFV.py` does the same for lepton flavour-violating decays, $\tau \to \mu a$ and
+$\mu \to e a$, e.g. `python fBE_LFV.py --lepton muon --ratio 100 --output fa_mu_dec.dat`.
+
 ## Tests
 
 ```bash
