@@ -1,22 +1,22 @@
 from setuptools import setup, find_packages
 
 setup(
-    name="PyBolt",  # Name of your package
-    version="0.0.1",  # Initial version of your package
-    author="Maxim Laletin, Michał Łukawski, Adam Gomułka",  # Package author
+    name="PyBolt",
+    version="0.0.1",
+    author="Maxim Laletin, Michał Łukawski, Adam Gomułka",
     description="Python framework for the computation of dark matter relic density and energy distribution",
-    url="https://github.com/Maxim-Laletin/PyBolt",  # URL to the GitHub repo
-    packages=find_packages(),  # Automatically find and include packages in the directory
-    install_requires=[  # List of dependencies for your package
-        "numpy",
+    url="https://github.com/Maxim-Laletin/PyBolt",
+    packages=find_packages(include=["PyBolt", "PyBolt.*"]),
+    install_requires=[
+        "numpy>=2.0",
+        "scipy>=1.13",
         "matplotlib",
-        "scipy",
         "tqdm",
     ],
-    classifiers=[  # Additional metadata about your package
+    classifiers=[
         "Programming Language :: Python :: 3",
-        "License :: OSI Approved :: MIT License",
+        "License :: OSI Approved :: Apache Software License",
         "Operating System :: OS Independent",
     ],
-    python_requires=">=3.6",  # Python version requirement
+    python_requires=">=3.10",
 )

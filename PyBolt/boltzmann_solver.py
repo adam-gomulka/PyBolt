@@ -329,7 +329,7 @@ class Model:
 
         Y_pde = (
             self._g
-            * np.trapz(self._f, self._q, axis=1)
+            * np.trapezoid(self._f, self._q, axis=1)
             * (self._m / self._x) ** 3
             / 2
             / np.pi**2
@@ -366,7 +366,7 @@ class Model:
         
         Y_pde = (
             self._g
-            * np.trapz(f_final, q)
+            * np.trapezoid(f_final, q)
             * (self._m / x_final) ** 3
             / 2
             / np.pi**2

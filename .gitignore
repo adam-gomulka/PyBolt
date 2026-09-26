@@ -6,8 +6,14 @@ scratch/
 .pytest_cache/
 notebook_cache/
 
-# Personal analysis and cluster tooling: kept locally, not part of the library.
-/tests/
+# Personal analysis and cluster tooling, and the tests that need it: kept locally.
+/tests/test_axion_paths.py
+/tests/test_fbe_pion.py
+/tests/test_merge_distributions.py
+/tests/test_observables.py
+/tests/test_pion_*.py
+/tests/test_run_layout.py
+/tests/test_submit_axion.py
 /docs/
 /distributions/
 /*.sh
