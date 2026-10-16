@@ -289,6 +289,19 @@ def build_kernel_tables(config):
     return donors
 
 
+def prepare_kernel_tables(config):
+    """Build the kernel tables once, ahead of a scan, if this run tabulates.
+
+    Both run modes call this, so --tabulate means the same thing with --output as
+    with --parts-dir. fBE_LFV.py reuses run_serial with a config that has no
+    collision kernels and so no tabulate field; that counts as off.
+    """
+    if getattr(config, "tabulate", False) and config.kernel_tables is None:
+        print("tabulating collision kernels on {} x nodes...".format(
+            len(config.x_lin)))
+        config.kernel_tables = build_kernel_tables(config)
+
+
 def solve_distribution(f_a, config):
     """Solve the full Boltzmann equation for one f_a; returns the final f(q)."""
     inv_f = 1.0 / f_a
@@ -354,6 +367,8 @@ def run_serial(config, f_vals, output, solver=None):
     """
     print("Writing results incrementally to {}...".format(output))
 
+    if len(f_vals):
+        prepare_kernel_tables(config)
 
     with open(output, "w") as handle:
         handle.write(header_for(config))
@@ -551,10 +566,8 @@ def run_parts(args, config, f_vals):
     index_list = list(select_indices(f_vals, args.f_index_start, args.f_count))
 
     # Built once and passed to every worker.
-    if config.tabulate and index_list and not args.dry_run:
-        print("tabulating collision kernels on {} x nodes...".format(
-            len(config.x_lin)))
-        config.kernel_tables = build_kernel_tables(config)
+    if index_list and not args.dry_run:
+        prepare_kernel_tables(config)
 
     if index_list:
         print("task solving indices {}..{} of {}".format(

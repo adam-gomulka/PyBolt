@@ -101,6 +101,54 @@ def test_no_tables_are_built_when_tabulation_is_off():
         assert process._kernel_table is None
 
 
+# -- both run modes honour the flag -------------------------------------------
+
+
+def _record_solves(monkeypatch, config, run):
+    """Run ``run`` with table building stubbed out; return (builds, tables seen)."""
+
+    builds, seen = [], []
+    sentinel = object()
+
+    def fake_build(cfg):
+        builds.append(cfg)
+        return sentinel
+
+    def fake_solver(f_a, cfg):
+        seen.append(cfg.kernel_tables)
+        return np.zeros(len(cfg.q_lin))
+
+    monkeypatch.setattr(fBE_LFC, "build_kernel_tables", fake_build)
+    run(fake_solver)
+    return builds, seen, sentinel
+
+
+def test_serial_mode_builds_the_tables_once_when_tabulating(monkeypatch, tmp_path):
+    """--tabulate with --output used to be accepted and silently ignored: run_serial
+    never built the tables, so every solve integrated the kernel adaptively and the
+    run was an order of magnitude slower than the flag promised."""
+
+    config = small_config(tabulate=True)
+    builds, seen, sentinel = _record_solves(
+        monkeypatch, config,
+        lambda solver: fBE_LFC.run_serial(config, [1e7, 1e8, 1e9],
+                                          str(tmp_path / "out.dat"), solver=solver))
+
+    assert len(builds) == 1
+    assert seen == [sentinel] * 3
+
+
+def test_serial_mode_builds_no_tables_when_not_tabulating(monkeypatch, tmp_path):
+    config = small_config(tabulate=False)
+    builds, seen, _ = _record_solves(
+        monkeypatch, config,
+        lambda solver: fBE_LFC.run_serial(config, [1e7, 1e8],
+                                          str(tmp_path / "out.dat"), solver=solver))
+
+    assert builds == []
+    assert seen == [None, None]
+
+
 # -- and the answer is the same -----------------------------------------------
 
 
