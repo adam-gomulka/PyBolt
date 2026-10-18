@@ -329,12 +329,15 @@ class Model:
     # ***************************************************************************************************
     
 
-    def solve_nBE(self, x: np.array, Rate: Callable[[float,float],float], Y0: float,
-                  solver_options: dict = None) -> np.array:
+    def solve_nBE(self, x: np.array, Rate: Callable[[float, float], float] = None,
+                  Y0: float = 0.0, solver_options: dict = None) -> np.array:
         """
-        The comoving number density Boltzmann equation solver function that takes an array of x values, the Rate of the process under investigation and the initial comoving abundance Y0 to calculate an array of comoving densities Y for the corresponding values of x.
+        Solve the comoving number density Boltzmann equation on the x = m/T grid x,
+        from the initial comoving abundance Y0, and return Y on that grid.
 
-        Rate is called with x = m/T of this model; a Process.rate reads it as m1/T.
+        The rate is the sum of number_rate(T, Y) over the processes added with
+        add_process. Passing Rate(x, Y) instead, with x = m/T of this model, is
+        deprecated.
         solver_options are passed to solve_ivp on top of NBE_SOLVER_OPTIONS.
         The result is also stored and returned by getAbundance(). Raises RuntimeError
         if the integration fails.
@@ -342,7 +345,25 @@ class Model:
         Authors: Maxim Laletin, Adam Gomułka
         """
         x = _check_x_grid(x)
-        self._check_mass_scale(Rate)
+
+        if Rate is None:
+            if not self._processes:
+                raise ValueError(
+                    "solve_nBE has nothing to integrate: add_process first"
+                )
+            processes = tuple(self._processes)
+            m = self._m
+
+            def Rate(x_, Y_):
+                T = m / x_
+                return sum(p.number_rate(T, Y_) for p in processes)
+        else:
+            warnings.warn(
+                "passing Rate(x, Y) to solve_nBE is deprecated; add_process(process) "
+                "and call solve_nBE(x, Y0=...)",
+                DeprecationWarning, stacklevel=2,
+            )
+            self._check_mass_scale(Rate)
         self._warn_below_dof_table(x)
 
         start_time = time.time()

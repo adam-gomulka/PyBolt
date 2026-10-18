@@ -123,3 +123,51 @@ def test_add_collision_takes_the_physical_distribution():
 def test_add_collision_term_is_deprecated():
     with pytest.warns(DeprecationWarning, match="add_process"):
         model().addCollisionTerm(lambda x, q, f, feq: np.zeros_like(q))
+
+
+X_NBE = np.linspace(0.01, 20.0, 40)
+
+
+def test_decay_gives_the_same_yield_both_ways():
+    """Both paths evaluate the rate at the same T, so they agree to rounding."""
+    legacy, new = model(x=X_NBE), model(x=X_NBE)
+    new.add_process(decay())
+
+    with pytest.warns(DeprecationWarning):
+        Y_legacy = legacy.solve_nBE(X_NBE, decay().rate, 0.0)
+    Y_new = new.solve_nBE(X_NBE, Y0=0.0)
+
+    np.testing.assert_allclose(Y_new, Y_legacy, rtol=1e-12)
+
+
+def test_the_yield_does_not_depend_on_the_model_mass():
+    native = model(m=M_MU, x=X_NBE)
+    rescaled = model(m=1.0, x=X_NBE / M_MU)
+    native.add_process(decay())
+    rescaled.add_process(decay())
+
+    np.testing.assert_allclose(rescaled.solve_nBE(X_NBE / M_MU),
+                               native.solve_nBE(X_NBE), rtol=1e-4)
+
+
+def test_solve_nbe_sums_every_registered_process():
+    one, two = model(x=X_NBE), model(x=X_NBE)
+    one.add_process(decay(coupling=2e-7))      # rate ~ coupling^2: 4x
+    two.add_process(decay())
+    two.add_process(decay())
+    two.add_process(decay())
+    two.add_process(decay())
+
+    # 4 x rate vs rate summed four times: equal up to rounding, which Radau's
+    # adaptive steps amplify a little.
+    np.testing.assert_allclose(two.solve_nBE(X_NBE), one.solve_nBE(X_NBE), rtol=1e-5)
+
+
+def test_solve_nbe_without_processes_or_rate_is_refused():
+    with pytest.raises(ValueError, match="add_process"):
+        model().solve_nBE(X_NBE)
+
+
+def test_passing_a_rate_is_deprecated():
+    with pytest.warns(DeprecationWarning, match="add_process"):
+        model().solve_nBE(X_NBE, lambda x_, Y_: 0.0 * Y_, 1e-10)
