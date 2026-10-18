@@ -249,7 +249,7 @@ class Process(ABC):
 class DecayToX(Process): # 1 -> 2 decay where X is massless
     """
     A class for the 2-body decay processes of a fermion particle into another massive fermion and a massless scalar DM
-    collisionTerm is used for the fBE solution, while the rate is used for the nBE solution.
+    collision is used for the fBE solution, while number_rate is used for the nBE solution.
     """
     def __init__(self, m1, g_1, coupling, 
                  m2: float,

@@ -186,6 +186,19 @@ class Model:
                 "add_process takes a Process, got {!r}; use add_collision for a plain "
                 "function".format(process)
             )
+
+        cls = type(process)
+        legacy = [name for name, new in (("collisionTerm", "collision"),
+                                         ("rate", "number_rate"))
+                  if getattr(cls, new) is getattr(Process, new)]
+        if legacy:
+            # The per-call warnings in Process are attributed to PyBolt, which
+            # Python's default filters hide; this one lands on the caller's line.
+            warnings.warn(
+                "{} implements the deprecated {}; implement collision(T, q, f, f_eq) "
+                "and number_rate(T, Y) instead".format(cls.__name__, " and ".join(legacy)),
+                DeprecationWarning, stacklevel=2,
+            )
         self._processes.append(process)
 
     def add_collision(self, func) -> None:
@@ -193,6 +206,11 @@ class Model:
         fBE. T is the bath temperature [GeV]; f and f_eq are the physical
         distribution, not q^2 times it."""
 
+        if isinstance(getattr(func, "__self__", None), Process):
+            raise TypeError(
+                "add_collision takes a plain function(T, q, f, f_eq); {!r} is a method "
+                "of a Process, use model.add_process(process)".format(func)
+            )
         self._collisions.append(func)
 
     def addCollisionTerm(self, CollTerm) -> None:
@@ -217,6 +235,13 @@ class Model:
         """
 
         process = getattr(term, "__self__", None)
+        if isinstance(process, Process) and \
+                getattr(term, "__name__", None) in ("collision", "number_rate"):
+            raise TypeError(
+                "{}.{} takes T and the physical f, not the legacy x and q^2 f; use "
+                "model.add_process(process) instead".format(
+                    type(process).__name__, term.__name__)
+            )
         if isinstance(process, Process) and not np.isclose(process._m1, self._m):
             raise ValueError(
                 "{} has m1 = {:g} GeV but the model has m = {:g} GeV. Processes "
@@ -254,7 +279,8 @@ class Model:
     def solve_fBE(self, f0: np.array, solver_options: dict) -> None:
         """
         The full Boltzmann equation solver function that takes an initial DM distribution (f0: np.array) and computes
-        the distribution function for the x grid (x: np.array) and the collision term (a function of three variables: x,q and fq) in the given model
+        the distribution function on the x grid of the model, integrating the collision terms registered with add_process and
+        add_collision (and the deprecated addCollisionTerm)
 
         f0 and the stored solution are q^2 f(q).
 
@@ -337,7 +363,7 @@ class Model:
 
         The rate is the sum of number_rate(T, Y) over the processes added with
         add_process. Passing Rate(x, Y) instead, with x = m/T of this model, is
-        deprecated.
+        deprecated, and then the processes registered with add_process are not used.
         solver_options are passed to solve_ivp on top of NBE_SOLVER_OPTIONS.
         The result is also stored and returned by getAbundance(). Raises RuntimeError
         if the integration fails.
@@ -359,8 +385,9 @@ class Model:
                 return sum(p.number_rate(T, Y_) for p in processes)
         else:
             warnings.warn(
-                "passing Rate(x, Y) to solve_nBE is deprecated; add_process(process) "
-                "and call solve_nBE(x, Y0=...)",
+                "passing Rate(x, Y) to solve_nBE is deprecated, and the processes "
+                "registered with add_process are not used when it is passed; "
+                "add_process(process) and call solve_nBE(x, Y0=...)",
                 DeprecationWarning, stacklevel=2,
             )
             self._check_mass_scale(Rate)

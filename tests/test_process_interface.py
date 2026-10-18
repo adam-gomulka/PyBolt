@@ -171,3 +171,69 @@ def test_solve_nbe_without_processes_or_rate_is_refused():
 def test_passing_a_rate_is_deprecated():
     with pytest.warns(DeprecationWarning, match="add_process"):
         model().solve_nBE(X_NBE, lambda x_, Y_: 0.0 * Y_, 1e-10)
+
+
+def test_registering_an_old_style_process_warns_at_the_callers_line():
+    """The per-call warnings are attributed to PyBolt, which Python hides by default;
+    this one must land on the user's own line."""
+    with pytest.warns(DeprecationWarning, match="OldStyleDecay") as record:
+        model().add_process(OldStyleDecay())
+
+    ours = [w for w in record if "OldStyleDecay" in str(w.message)]
+    assert ours and ours[0].filename == __file__
+    assert "collision(T, q, f, f_eq)" in str(ours[0].message)
+    assert "number_rate(T, Y)" in str(ours[0].message)
+
+
+def test_registering_a_new_style_process_does_not_warn(recwarn):
+    model().add_process(decay())
+    assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_a_renamed_collision_is_refused_by_the_legacy_entry_point():
+    with pytest.raises(TypeError, match="add_process"):
+        model().addCollisionTerm(decay().collision)
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_a_renamed_rate_is_refused_by_the_legacy_entry_point():
+    with pytest.raises(TypeError, match="add_process"):
+        model(x=X_NBE).solve_nBE(X_NBE, decay().number_rate, 0.0)
+
+
+def test_a_legacy_method_is_refused_by_add_collision():
+    with pytest.raises(TypeError, match="add_process"):
+        model().add_collision(decay().collisionTerm)
+
+
+def test_solve_nbe_docs_say_registered_processes_are_not_used_with_rate():
+    assert "not used" in bz.Model.solve_nBE.__doc__
+    with pytest.warns(DeprecationWarning, match="not used") as record:
+        m = model()
+        m.add_process(decay())
+        m.solve_nBE(X_NBE, lambda x_, Y_: 0.0 * Y_, 1e-10)
+    assert record
+
+
+def test_the_three_registration_kinds_add_up_on_one_model():
+    zeros = lambda *args: np.zeros(Q.size)
+    mixed, plain = model(), model()
+    plain.add_process(decay())
+    mixed.add_process(decay())
+    mixed.add_collision(zeros)
+    with pytest.warns(DeprecationWarning, match="add_process"):
+        mixed.addCollisionTerm(zeros)
+
+    np.testing.assert_allclose(final_q2f(mixed), final_q2f(plain), rtol=SAME_SOLVE_RTOL)
+
+
+def test_an_old_style_process_with_another_mass_matches_the_new_style():
+    old = model(m=1.0, x=X / M_MU)
+    new = model(m=1.0, x=X / M_MU)
+    with pytest.warns(DeprecationWarning):
+        old.add_process(OldStyleDecay())
+        got = final_q2f(old)
+    new.add_process(decay())
+
+    np.testing.assert_allclose(got, final_q2f(new), rtol=1e-4)

@@ -48,24 +48,24 @@ def test_an_old_style_process_answers_the_new_methods_with_a_warning():
 def test_a_new_style_process_answers_the_legacy_methods_with_a_warning():
     old, new = OldStyle(M, 2.0, 1.0), NewStyle(M, 2.0, 1.0)
 
-    with pytest.warns(DeprecationWarning, match="collision"):
+    with pytest.warns(DeprecationWarning, match=r"use collision\(T"):
         got = new.collisionTerm(X, Q, Q**2 * F, Q**2 * F_EQ)
     np.testing.assert_allclose(got, old.collisionTerm(X, Q, Q**2 * F, Q**2 * F_EQ),
                                rtol=1e-14)
 
-    with pytest.warns(DeprecationWarning, match="number_rate"):
+    with pytest.warns(DeprecationWarning, match=r"use number_rate\(T"):
         assert new.rate(X, 0.25) == pytest.approx(old.rate(X, 0.25), rel=1e-14)
 
 
 def test_a_subclass_without_a_collision_method_is_refused():
-    with pytest.raises(TypeError, match="collision"):
+    with pytest.raises(TypeError, match=r"must implement collision\b"):
         class NoCollision(Process):
             def number_rate(self, T, Y):
                 return 0.0
 
 
 def test_a_subclass_without_a_rate_method_is_refused():
-    with pytest.raises(TypeError, match="number_rate"):
+    with pytest.raises(TypeError, match=r"must implement number_rate\b"):
         class NoRate(Process):
             def collision(self, T, q, f, f_eq):
                 return np.zeros_like(q)

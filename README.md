@@ -65,7 +65,7 @@ To use a reheating history instead, pass a background to the model, e.g.
 ## Conventions
 
 - Energies and temperatures are in GeV.
-- The solvers integrate in `x = m/T`, with `m` the model's mass. It only sets the variable: processes added with `add_process` may have any mass.
+- The solvers integrate in `x = m/T`, with `m` the model's mass. It only sets the variable: processes added with `add_process` may have any mass. A process's `tabulate(x, q)` takes its own `x = m1/T`, so with `m1 != m` pass `x * m1 / m`, where `x = m/T` is the model's grid.
 - A process implements `collision(T, q, f, f_eq)`, returning `C[f]/T` for the physical distribution `f(q)`, and `number_rate(T, Y)`. `add_collision(func)` takes a plain function with the same signature as `collision`.
 - The phase-space solver evolves `q^2 f(q)`, not `f(q)`: `f0`, `getSolution()` and `equilibriumFunction()` carry that factor.
 - Deprecated, still working: `addCollisionTerm`, `solve_nBE(x, Rate, Y0)` and `Process.collisionTerm(x, q, q^2 f, q^2 f_eq)`/`rate(x, Y)` use `x = m1/T` and the `q^2 f` form, and need every process mass to equal `m`.
