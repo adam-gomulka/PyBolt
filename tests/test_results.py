@@ -122,3 +122,65 @@ def test_solver_info_defaults_the_method_to_rk45():
 
     sol = solve_ivp(lambda t, y: -y, [0.0, 1.0], [1.0])
     assert SolverInfo.from_solution(sol, {}, 0.0).method == "RK45"
+
+
+# -- NBEResult ------------------------------------------------------------------
+
+from PyBolt.results import NBEResult
+
+Y_VALUES = np.array([1e-10, 2e-10, 3e-10])
+
+
+def nbe_result():
+    return NBEResult(x=X, Y=Y_VALUES, Y0=1e-10, m=2.0,
+                     background=StandardCosmology(), info=INFO)
+
+
+def test_nbe_result_fields_do_not_warn(recwarn):
+    r = nbe_result()
+    np.testing.assert_array_equal(r.Y, Y_VALUES)
+    np.testing.assert_array_equal(r.T, 2.0 / X)
+    assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
+
+
+def test_nbe_result_cannot_be_changed():
+    r = nbe_result()
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        r.Y = Y_VALUES
+    with pytest.raises(ValueError):
+        r.Y[0] = 0.0
+
+
+@pytest.mark.parametrize("use, expected", [
+    (lambda r: r[-1], Y_VALUES[-1]),
+    (lambda r: len(r), Y_VALUES.size),
+    (lambda r: list(r), list(Y_VALUES)),
+    (lambda r: np.asarray(r), Y_VALUES),
+    (lambda r: r * 2, Y_VALUES * 2),
+    (lambda r: 1.0 - r, 1.0 - Y_VALUES),
+    (lambda r: np.log(r), np.log(Y_VALUES)),
+    (lambda r: r.shape, Y_VALUES.shape),
+    (lambda r: r.size, Y_VALUES.size),
+])
+def test_using_the_nbe_result_as_an_array_warns_at_the_callers_line(use, expected):
+    r = nbe_result()
+
+    with pytest.warns(DeprecationWarning, match=r"use result\.Y") as record:
+        value = use(r)
+
+    np.testing.assert_array_equal(np.asarray(value), np.asarray(expected))
+    assert all(w.filename == __file__ for w in record
+               if issubclass(w.category, DeprecationWarning))
+
+
+def test_assert_allclose_accepts_the_nbe_result_with_a_warning():
+    with pytest.warns(DeprecationWarning, match=r"use result\.Y"):
+        np.testing.assert_allclose(nbe_result(), Y_VALUES)
+
+
+def test_the_array_view_of_the_nbe_result_is_a_writable_copy():
+    r = nbe_result()
+    with pytest.warns(DeprecationWarning):
+        a = np.asarray(r)
+    a[0] = 0.0
+    assert r.Y[0] == Y_VALUES[0]

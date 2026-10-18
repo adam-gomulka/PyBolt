@@ -170,3 +170,92 @@ class FBEResult:
             plt.show()
 
         return fig, ax, mesh
+
+
+# Frames in these directories are skipped when attributing the array-use warning, so
+# it lands on the user's line whichever numpy path (asarray, a ufunc, an operator)
+# reached NBEResult.
+_INTERNAL_DIRS = tuple(
+    os.path.dirname(os.path.abspath(path)) + os.sep for path in (__file__, np.__file__)
+)
+
+
+def _warn_array_use() -> None:
+    frame, level = sys._getframe(1), 2
+    while frame is not None and frame.f_code.co_filename.startswith(_INTERNAL_DIRS):
+        frame, level = frame.f_back, level + 1
+    warnings.warn(
+        "using the solve_nBE result as an array is deprecated; use result.Y",
+        DeprecationWarning, stacklevel=level,
+    )
+
+
+@dataclass(frozen=True, eq=False)
+class NBEResult(np.lib.mixins.NDArrayOperatorsMixin):
+    """Solution of the number-density Boltzmann equation, Y = n/s on the x grid.
+
+    solve_nBE used to return the Y array itself. For that code, the result still
+    acts like Y -- indexing, len, iteration, arithmetic, numpy functions -- but each
+    such use warns; read result.Y instead.
+    """
+
+    x: np.ndarray
+    Y: np.ndarray
+    Y0: float
+    m: float             # mass setting x = m/T [GeV]
+    background: object   # the Background the solve ran against
+    info: SolverInfo
+
+    def __post_init__(self):
+        for name in ("x", "Y"):
+            object.__setattr__(self, name, _frozen(getattr(self, name)))
+
+    @property
+    def T(self) -> np.ndarray:
+        """Bath temperature on the x grid [GeV]."""
+        return self.m / self.x
+
+    # -- deprecated: the result as the Y array --------------------------------
+
+    def __array__(self, dtype=None, copy=None):
+        _warn_array_use()
+        if copy is False:
+            raise ValueError("an NBEResult cannot be viewed as an array without a copy")
+        return np.array(self.Y, dtype=dtype)
+
+    def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
+        _warn_array_use()
+        inputs = tuple(i.Y if isinstance(i, NBEResult) else i for i in inputs)
+        return getattr(ufunc, method)(*inputs, **kwargs)
+
+    def __getitem__(self, key):
+        _warn_array_use()
+        return self.Y[key]
+
+    def __len__(self):
+        _warn_array_use()
+        return len(self.Y)
+
+    def __iter__(self):
+        _warn_array_use()
+        return iter(self.Y)
+
+    @property
+    def shape(self):
+        _warn_array_use()
+        return self.Y.shape
+
+    @property
+    def size(self):
+        _warn_array_use()
+        return self.Y.size
+
+    @property
+    def ndim(self):
+        _warn_array_use()
+        return self.Y.ndim
+
+    @property
+    def dtype(self):
+        _warn_array_use()
+        return self.Y.dtype
