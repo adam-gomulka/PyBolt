@@ -1,5 +1,7 @@
+import warnings
+
 import numpy as np
-from abc import ABC, abstractmethod
+from abc import ABC
 from scipy.interpolate import CubicSpline
 from scipy.special import kn  # Bessel function
 from scipy.integrate import quad
@@ -19,9 +21,34 @@ TABULATION_LOG_MARGIN = 0.02
 class Process(ABC):
     """
     Base class for all the processes.
+
+    A subclass implements ``collision(T, q, f, f_eq)`` and ``number_rate(T, Y)``,
+    which see the bath temperature and the physical distribution. The legacy
+    ``collisionTerm(x, q, q^2 f, q^2 f_eq)`` and ``rate(x, Y)``, with x = m1/T, are
+    derived from them. A subclass that still implements only the legacy pair keeps
+    working: the new methods are then derived from it, with a DeprecationWarning.
     """
 
+    # (new method, legacy method): a subclass must override at least one of each.
+    _METHOD_PAIRS = (("collision", "collisionTerm"), ("number_rate", "rate"))
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        for new, legacy in Process._METHOD_PAIRS:
+            if getattr(cls, new) is getattr(Process, new) and \
+                    getattr(cls, legacy) is getattr(Process, legacy):
+                # The base versions call each other, so neither may be missing.
+                raise TypeError(
+                    "{} must implement {} (or the deprecated {})".format(
+                        cls.__name__, new, legacy)
+                )
+
     def __init__(self, m1: float, g_1: float, coupling: float, simplify: bool = False):
+        if type(self) is Process:
+            raise TypeError(
+                "Process is a base class; subclass it and implement collision() and "
+                "number_rate()"
+            )
         self._m1 = m1
         self._g_1 = g_1
         self._coupling = coupling
@@ -29,43 +56,77 @@ class Process(ABC):
         self._kernel_table = None
         self._kernel_table_q = None
 
-    @abstractmethod
-    def rate(self, x: float, Y: float) -> float:
+    def collision(self, T: float, q: np.array, f: np.array, f_eq: np.array) -> np.array:
+        """
+        The collision term of particle X that enters the phase-space Boltzmann equation
+
+        Returns C[f]/T [GeV], with E (d/dt - H p d/dp) f = C[f] / (2 g_X).
+
+        Parameters
+        ----------
+        T: float
+            The bath temperature [GeV]
+        q: np.array
+            The vector of momenta of particle X divided by T [1]
+        f: np.array
+            The distribution function of X (same size as q) [1]
+        f_eq: np.array
+            The equilibrium distribution of X [1]
+        """
+
+        warnings.warn(
+            "{} implements the deprecated collisionTerm(x, q, q^2 f, q^2 f_eq); "
+            "implement collision(T, q, f, f_eq) instead".format(type(self).__name__),
+            DeprecationWarning, stacklevel=2,
+        )
+        return self.collisionTerm(self._m1 / T, q, q**2 * f, q**2 * f_eq)
+
+    def number_rate(self, T: float, Y: float) -> float:
         """
         The rate that enters the number density Boltzmann equation [GeV**4]
 
         Parameters
         ----------
-        x: float
-            m1/T, with m1 this process's mass
+        T: float
+            The bath temperature [GeV]
         Y: float
-            The comoving abundance of particle X at the given value of x
+            The comoving abundance of particle X at that temperature
         """
-        
-        pass
-    
-    @abstractmethod
+
+        warnings.warn(
+            "{} implements the deprecated rate(x, Y); implement number_rate(T, Y) "
+            "instead".format(type(self).__name__),
+            DeprecationWarning, stacklevel=2,
+        )
+        return self.rate(self._m1 / T, Y)
+
     def collisionTerm(self, x: float, q: np.array, f: np.array, feq: np.array) -> np.array:
         """
-        The collision term of particle X that enters the phase-space Boltzmann equation
+        Deprecated: use ``collision(T, q, f, f_eq)``.
 
-        Returns C[f]/T [GeV], with E (d/dt - H p d/dp) f = C[f] / (2 g_X). This is
-        the term for f itself; the solver multiplies it by q^2.
-
-        Parameters
-        ----------
-        x: float
-            m1/T, with m1 this process's mass (the model's m must equal m1) [1]
-        q: np.array
-            The vector of momenta of particle X divided by T [1]
-        f: np.array
-            q^2 times the distribution function of X, the solver's variable
-            (same size as q) [1]
-        feq: np.array
-            q^2 times the equilibrium distribution of X [1]
+        The collision term on the legacy interface: x = m1/T, and f and feq are q^2
+        times the distribution function. Returns C[f]/T [GeV] for f itself.
         """
 
-        pass
+        warnings.warn(
+            "collisionTerm(x, q, q^2 f, q^2 f_eq) is deprecated; use "
+            "collision(T, q, f, f_eq) with T = m1/x and the physical f",
+            DeprecationWarning, stacklevel=2,
+        )
+        return self.collision(self._m1 / x, q, f / q**2, feq / q**2)
+
+    def rate(self, x: float, Y: float) -> float:
+        """
+        Deprecated: use ``number_rate(T, Y)``.
+
+        The number-density rate on the legacy interface, x = m1/T [GeV**4].
+        """
+
+        warnings.warn(
+            "rate(x, Y) is deprecated; use number_rate(T, Y) with T = m1/x",
+            DeprecationWarning, stacklevel=2,
+        )
+        return self.number_rate(self._m1 / x, Y)
 
     # -- the f-independent kernel ---------------------------------------------
     #
@@ -134,7 +195,8 @@ class Process(ABC):
         Parameters
         ----------
         x: np.array
-            The x grid the solve will run over. Only its endpoints are used.
+            The x = m1/T grid of this process (m1 its own mass) the solve will run
+            over. Only its endpoints are used.
         q: np.array
             The momentum grid. The table is tied to it, and ``collisionTerm`` will
             refuse a different one.
