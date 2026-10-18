@@ -62,15 +62,16 @@ class Model:
     A class that defines a DM model with all the necessary parameters and processes that are relevant for the DM phase-space evolution,
     as well as a grid of x and q values that is used for the solution of the density and phase-space equations
 
-    The phase-space solver evolves q^2 f(q), not f(q) itself: ``getSolution``,
-    ``equilibriumFunction`` and the ``f``, ``feq`` passed to collision terms are all
-    q^2 times the distribution function.
+    The phase-space solver evolves q^2 f(q), not f(q) itself: ``getSolution`` and
+    ``equilibriumFunction`` return q^2 times the distribution function. Processes and
+    ``add_collision`` terms see the physical f and the temperature T.
 
     Parameters
     ----------
     m: float
-        The mass that sets x = m/T. Not necessarily the mass of the DM particle.
-        Processes read x as m1/T, so each process's m1 must equal m. [GeV]
+        The mass that sets the integration variable x = m/T [GeV]. Processes added
+        with add_process may have any mass; the deprecated addCollisionTerm and
+        solve_nBE(x, Rate, ...) still require m1 == m.
     mDM: float
         The mass of DM particle [GeV]
     g_dof: float
@@ -125,9 +126,9 @@ class Model:
         self._f = np.zeros(
             (np.size(self._x), np.size(self._q)), dtype=float
         )  # solution of the fBE - matrix of size Nx*Nq
-        self._collision_terms = (
-            []
-        )  # list to store collision terms (as functions) provided by the user
+        self._processes = []  # Process objects: collision() for the fBE, number_rate() for the nBE
+        self._collisions = []  # func(T, q, f, f_eq) with the physical f
+        self._collision_terms = []  # deprecated func(x, q, q^2 f, q^2 f_eq)
         self._Y = None  # solution of the nBE
 
     def getX(self) -> np.array:
@@ -176,13 +177,36 @@ class Model:
             case "m":
                 return q**2 * np.exp(-q)
 
-    def addCollisionTerm(self, CollTerm) -> None:
-        """ Add a term to the collision integral.
+    def add_process(self, process) -> None:
+        """Add a Process to both equations: its collision() to solve_fBE and its
+        number_rate() to solve_nBE. Its mass need not equal m."""
 
-        CollTerm(x, q, f, feq) receives f and feq as q^2 times the distribution
-        function (see ``Process.collisionTerm``).
+        if not isinstance(process, Process):
+            raise TypeError(
+                "add_process takes a Process, got {!r}; use add_collision for a plain "
+                "function".format(process)
+            )
+        self._processes.append(process)
+
+    def add_collision(self, func) -> None:
+        """Add func(T, q, f, f_eq) -> C[f]/T [GeV] to the collision integral of the
+        fBE. T is the bath temperature [GeV]; f and f_eq are the physical
+        distribution, not q^2 times it."""
+
+        self._collisions.append(func)
+
+    def addCollisionTerm(self, CollTerm) -> None:
+        """ Deprecated: use add_process(process) or add_collision(func).
+
+        CollTerm(x, q, f, feq) receives x = m/T and f, feq as q^2 times the
+        distribution function, and returns C[f]/T for f itself.
         """
 
+        warnings.warn(
+            "addCollisionTerm is deprecated; use add_process(process), or "
+            "add_collision(func) with func(T, q, f, f_eq) taking the physical f",
+            DeprecationWarning, stacklevel=2,
+        )
         self._check_mass_scale(CollTerm)
         self._collision_terms.append(CollTerm)
 
@@ -212,10 +236,18 @@ class Model:
                 stacklevel=3,
             )
 
-    def _CI(self, x: float, q: float, f: float, feq: float) -> float:
-        """ Full collision integral of the model (sum of all the collision terms provided by the user) """
+    def _CI(self, x: float, q: np.array, fq: np.array, f_eq: np.array) -> np.array:
+        """ C[f]/T summed over every term; fq is the solver's q^2 f, f_eq the physical
+        equilibrium distribution """
 
-        return sum(term(x, q, f, feq) for term in self._collision_terms)
+        T = self._m / x
+        f = fq / q**2
+
+        return sum(
+            [p.collision(T, q, f, f_eq) for p in self._processes]
+            + [func(T, q, f, f_eq) for func in self._collisions]
+            + [term(x, q, fq, q**2 * f_eq) for term in self._collision_terms]
+        )
 
     
     # ***************************************************************************************************
@@ -240,8 +272,8 @@ class Model:
         # Step size in q
         dq = q[-1] - q[-2]
 
-        # Equilibrium distribution
-        f_eq = self.equilibriumFunction(q)
+        # Physical equilibrium distribution; the solver variable itself is q^2 f.
+        f_eq = self.equilibriumFunction(q) / q**2
 
         def fBE_RHS(x: float, fq: np.array) -> np.array:
             """ The right-hand side of the full Boltzmann equation df/dx = RHS """

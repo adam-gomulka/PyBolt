@@ -1,0 +1,125 @@
+"""Model with T-based processes: same answers as the legacy path, processes of any
+mass, and warnings on the deprecated entry points."""
+
+import numpy as np
+import pytest
+
+from PyBolt import boltzmann_solver as bz
+from PyBolt.processes import (
+    DecayToX,
+    LeptonAnnihilationToAxionMB,
+    PrimakoffScatteringMB,
+    Process,
+)
+
+M_MU = 0.10565
+M_E = 0.000511
+X = np.linspace(0.01, 20.0, 60)
+Q = np.linspace(0.03, 15.0, 30)
+SOLVER_OPTIONS = {"method": "LSODA", "rtol": 1e-8, "atol": 1e-24, "lband": 2, "uband": 2}
+# LSODA amplifies last-bit differences in the right-hand side up to its own rtol, so
+# two mathematically identical setups agree to about that, not to machine precision.
+SAME_SOLVE_RTOL = 1e-6
+
+
+def decay(coupling=1e-7):
+    mu = M_E / M_MU
+    return DecayToX(M_MU, 2.0, coupling, M_E, M_MU**4 * (1 - mu**2) ** 2 / 4)
+
+
+def model(m=M_MU, x=X):
+    return bz.Model(m, 1e-10, 1.0, "b", x=x, q=Q)
+
+
+def final_q2f(m):
+    m.solve_fBE(np.zeros(Q.size), SOLVER_OPTIONS)
+    return m.getSolution()[-1]
+
+
+@pytest.fixture(scope="module")
+def tabulated_pair():
+    """Annihilation + Primakoff donors, tabulated once for this module."""
+    return tuple(cls(M_MU, 2.0, 1e-7).tabulate(X, Q)
+                 for cls in (LeptonAnnihilationToAxionMB, PrimakoffScatteringMB))
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_decay_gives_the_same_fbe_solution_both_ways():
+    legacy, new = model(), model()
+    legacy.addCollisionTerm(decay().collisionTerm)
+    new.add_process(decay())
+
+    np.testing.assert_allclose(final_q2f(new), final_q2f(legacy), rtol=SAME_SOLVE_RTOL)
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_tabulated_scattering_gives_the_same_fbe_solution_both_ways(tabulated_pair):
+    legacy, new = model(), model()
+    for donor in tabulated_pair:
+        legacy.addCollisionTerm(donor.collisionTerm)
+        new.add_process(type(donor)(M_MU, 2.0, 1e-7).adopt_table(donor))
+
+    np.testing.assert_allclose(final_q2f(new), final_q2f(legacy), rtol=SAME_SOLVE_RTOL)
+
+
+class OldStyleDecay(Process):
+    """A user subclass written against the legacy interface, delegating to DecayToX."""
+
+    def __init__(self):
+        super().__init__(M_MU, 2.0, 1e-7)
+        self._inner = decay()
+
+    def collisionTerm(self, x, q, f, feq):
+        return self._inner.collision(self._m1 / x, q, f / q**2, feq / q**2)
+
+    def rate(self, x, Y):
+        return self._inner.number_rate(self._m1 / x, Y)
+
+
+def test_an_old_style_process_works_through_add_process():
+    old, new = model(), model()
+    old.add_process(OldStyleDecay())
+    new.add_process(decay())
+
+    with pytest.warns(DeprecationWarning, match="collisionTerm"):
+        got = final_q2f(old)
+
+    np.testing.assert_allclose(got, final_q2f(new), rtol=SAME_SOLVE_RTOL)
+
+
+def test_processes_need_not_share_the_model_mass():
+    """x = m/T only sets the integration variable: m = 1 GeV with muon processes
+    matches m = m_mu when both runs cover the same temperatures."""
+
+    native = model(m=M_MU, x=X)
+    rescaled = model(m=1.0, x=X / M_MU)  # T = 1/x' = m_mu/x
+    native.add_process(decay())
+    rescaled.add_process(decay())
+
+    np.testing.assert_allclose(final_q2f(rescaled), final_q2f(native), rtol=1e-4)
+
+
+def test_add_process_refuses_a_plain_function():
+    with pytest.raises(TypeError, match="add_collision"):
+        model().add_process(lambda T, q, f, f_eq: np.zeros_like(q))
+
+
+def test_add_collision_takes_the_physical_distribution():
+    seen = {}
+
+    def term(T, q, f, f_eq):
+        seen.update(T=T, f_eq=f_eq)
+        return np.zeros_like(q)
+
+    m = model()
+    m.add_collision(term)
+    m.solve_fBE(np.zeros(Q.size), SOLVER_OPTIONS)
+
+    # LSODA may evaluate slightly past the end of the interval, hence the margin.
+    assert 0.9 * M_MU / X[-1] <= seen["T"] <= M_MU / X[0]
+    np.testing.assert_allclose(seen["f_eq"], 1.0 / np.expm1(Q), rtol=1e-14)
+
+
+def test_add_collision_term_is_deprecated():
+    with pytest.warns(DeprecationWarning, match="add_process"):
+        model().addCollisionTerm(lambda x, q, f, feq: np.zeros_like(q))

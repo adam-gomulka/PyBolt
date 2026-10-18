@@ -194,3 +194,14 @@ def test_solve_nBE_passes_solver_options_through(monkeypatch):
     assert seen["method"] == "LSODA"
     assert seen["atol"] == 1e-30
     assert seen["rtol"] == 1e-6  # defaults fill in what the caller leaves out
+
+
+def test_add_collision_reproduces_the_pre_refactor_distribution():
+    """The golden lambda, rewritten for the physical f: q^2 C on the old interface is
+    q^2 * (q^2 f_eq - q^2 f), i.e. C_new = A q^2 (f_eq - f)."""
+
+    model = make_model()
+    model.add_collision(lambda T_, q_, f_, feq_: A_COLL * q_**2 * (feq_ - f_))
+    model.solve_fBE(np.zeros_like(Q), SOLVER_OPTIONS)
+
+    np.testing.assert_allclose(model.getSolution()[-1, :], GOLDEN_F_FINAL, rtol=1e-6)
