@@ -34,3 +34,17 @@ def test_legacy_methods_reproduce_the_golden_values(name):
 
     assert_matches_golden(C, GOLDEN["C_" + name])
     assert_matches_golden(R, GOLDEN["R_" + name])
+
+
+@pytest.mark.filterwarnings("error::DeprecationWarning")
+@pytest.mark.parametrize("name", NAMES)
+def test_new_methods_reproduce_the_golden_values_without_deprecation(name):
+    process = pc.cases()[name]
+    T = pc.M_MU / pc.X
+    f_eq = pc.feq(pc.Q)
+
+    C = np.array([process.collision(T_i, pc.Q, pc.F_FRACTION * f_eq, f_eq) for T_i in T])
+    R = np.array([float(process.number_rate(T_i, pc.Y)) for T_i in T])
+
+    assert_matches_golden(C, GOLDEN["C_" + name])
+    assert_matches_golden(R, GOLDEN["R_" + name])

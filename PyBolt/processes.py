@@ -261,18 +261,20 @@ class DecayToX(Process): # 1 -> 2 decay where X is massless
         self._Gamma = self._Msquared*(1 - self._mu**2)/self._m1/16/np.pi # GeV
         
 
-    def rate(self, x, Y):
-        
+    def number_rate(self, T, Y):
+        x = self._m1 / T
+
         return (
             8
             * self._Gamma
             * self._m1**3
             * (kn(1, x) / x)
-            * (1 - Y / Y_x_eq(self._m1 / x))
+            * (1 - Y / Y_x_eq(T))
             / (2 * np.pi) ** 2
         )
 
-    def collisionTerm(self, x, q, f, feq):
+    def collision(self, T, q, f, f_eq):
+        x = self._m1 / T
 
         # The following structure comes from the integration limits
         Elim1 = np.max(
@@ -290,11 +292,10 @@ class DecayToX(Process): # 1 -> 2 decay where X is massless
             [x - q, x * self._mu * np.ones(q.shape), x**2 / 4 / q], axis=0
         )  # [1]
 
-        # f - feq is q^2 (f - f_eq), so the 1/q^3 is 1/q for the physical f.
         return (
-            (2 * self._g_1 * self._Msquared * x / self._m1 / 8 / np.pi / q**3)
+            (2 * self._g_1 * self._Msquared * x / self._m1 / 8 / np.pi / q)
             * (np.log1p(np.exp(-Elim1)) - np.log1p(np.exp(-Elim2)))
-            * (f - feq)
+            * (f - f_eq)
         )
 
 
@@ -320,7 +321,7 @@ class LeptonAnnihilationToAxionMB(Process): # l_i + l_j -> X + gamma_k
         coupling : float
             The coupling constant for this process (C_l/f_a)
         simplify : bool
-            Affects ``collisionTerm`` only.
+            Affects ``collision`` only.
             False (default): Bose-Einstein photon, 1/(1 - exp(-ek)), and the
             inverse process through (1 - f/f_eq).
             True: Maxwell-Boltzmann photon and no inverse process (f << f_eq).
@@ -340,9 +341,10 @@ class LeptonAnnihilationToAxionMB(Process): # l_i + l_j -> X + gamma_k
         return x*integral/kn(2,x)**2/8/self._m1**5 # [GeV**-2]
         
 
-    def rate(self, x, Y):
+    def number_rate(self, T, Y):
+        x = self._m1 / T
 
-        return nmeq(x, self._g_1, self._m1)**2*self.sigmaV_ann(x)*(1 - Y/Y_x_eq(self._m1 / x)) # [GeV**4]
+        return nmeq(x, self._g_1, self._m1)**2*self.sigmaV_ann(x)*(1 - Y/Y_x_eq(T)) # [GeV**4]
         
 
     def _lower_limit(self, x, q):
@@ -364,13 +366,13 @@ class LeptonAnnihilationToAxionMB(Process): # l_i + l_j -> X + gamma_k
 
         return prefactor * np.exp(-q) / (q * x * 2 * (2*np.pi)**3)
 
-    def collisionTerm(self, x, q, f, feq):
-        C_func = self._kernel(x, q)
+    def collision(self, T, q, f, f_eq):
+        C_func = self._kernel(self._m1 / T, q)
 
         if self.simplify:
             return C_func
         else:
-            return (1 - f/feq) * C_func
+            return (1 - f/f_eq) * C_func
 
 
 class PrimakoffScatteringMB(Process): # l_i + X -> l_j + gamma_k 
@@ -389,7 +391,7 @@ class PrimakoffScatteringMB(Process): # l_i + X -> l_j + gamma_k
         coupling : float
             The coupling constant for this process (C_l/f_a)
         simplify : bool
-            Affects ``collisionTerm`` only.
+            Affects ``collision`` only.
             False (default): Fermi-Dirac lepton in the ek integral,
             1/(exp(ek) + 1), and the inverse process through (1 - f/f_eq).
             True: Maxwell-Boltzmann lepton and no inverse process (f << f_eq).
@@ -413,9 +415,10 @@ class PrimakoffScatteringMB(Process): # l_i + X -> l_j + gamma_k
         return x**3*integral/kn(2,x)/16/self._m1**5 # [GeV**-2]
 
 
-    def rate(self, x, Y):
+    def number_rate(self, T, Y):
+        x = self._m1 / T
 
-        return 2*nmeq(x, self._g_1, self._m1)*npheq(self._m1/x)*self.sigmaV_prim(x)*(1 - Y/Y_x_eq(self._m1 / x)) # [GeV**4]
+        return 2*nmeq(x, self._g_1, self._m1)*npheq(T)*self.sigmaV_prim(x)*(1 - Y/Y_x_eq(T)) # [GeV**4]
         
 
     def _lower_limit(self, x, q):
@@ -443,10 +446,10 @@ class PrimakoffScatteringMB(Process): # l_i + X -> l_j + gamma_k
         # The trailing /2: the collision term is half the kernel.
         return prefactor * np.exp(-q) / (q * x * 32 * (2*np.pi)**3) / 2
 
-    def collisionTerm(self, x, q, f, feq):
-        C_half = self._kernel(x, q)
+    def collision(self, T, q, f, f_eq):
+        C_half = self._kernel(self._m1 / T, q)
 
         if self.simplify:
             return C_half
         else:
-            return (1 - f/feq) * C_half
+            return (1 - f/f_eq) * C_half
