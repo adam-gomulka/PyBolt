@@ -324,7 +324,7 @@ def solve_distribution(f_a, config):
     model.changeGrid(config.x_lin, config.q_lin)
 
     for process in make_processes(config, inv_f):
-        model.addCollisionTerm(process.collisionTerm)
+        model.add_process(process)
 
     model.solve_fBE(np.zeros(len(config.q_lin)), config.solver_options)
     return model.getSolution()[-1, :]
@@ -340,12 +340,10 @@ def solve_number_density(f_a, config):
     )
     model.changeGrid(config.x_lin, config.q_lin)
 
-    processes = make_processes(config, inv_f)
+    for process in make_processes(config, inv_f):
+        model.add_process(process)
 
-    def total_rate(x, Y):
-        return sum(process.rate(x, Y) for process in processes)
-
-    abundance = model.solve_nBE(config.x_lin, total_rate, Y0)
+    abundance = model.solve_nBE(config.x_lin, Y0=Y0)
 
     return np.array([abundance[-1]])
 

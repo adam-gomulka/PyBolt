@@ -95,3 +95,9 @@ def test_main_exits_nonzero_when_a_point_fails(tmp_path, monkeypatch):
                          str(tmp_path / "fa.dat"), "--f_num", "2", "--q_num", "30"])
 
     assert code != 0
+
+
+@pytest.mark.filterwarnings("error::DeprecationWarning")
+@pytest.mark.parametrize("mode", ["fbe", "nbe"])
+def test_the_decay_scan_uses_no_deprecated_api(mode):
+    fBE_LFV.solve_decay(1e8, config_for("--mode", mode))

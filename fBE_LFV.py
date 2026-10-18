@@ -112,11 +112,12 @@ def solve_decay(f_a, config):
     decay = DecayToX(config.m_parent, G_LEPTON, 1.0 / f_a, config.m_daughter,
                      config.msquared_stripped)
 
+    model.add_process(decay)
+
     if config.mode == "nbe":
-        Y = model.solve_nBE(config.x_lin, decay.rate, fBE_LFC.Y0)
+        Y = model.solve_nBE(config.x_lin, Y0=fBE_LFC.Y0)
         return np.array([Y[-1]])
 
-    model.addCollisionTerm(decay.collisionTerm)
     model.solve_fBE(np.zeros(len(config.q_lin)), config.solver_options)
     return model.getSolution()[-1, :]
 

@@ -34,20 +34,22 @@ f_a = 1e7                          # axion decay constant [GeV]
 x = np.linspace(1e-3, 30.0, 500)   # x = m_mu / T, from T = 105 GeV down to 3.5 MeV
 q = np.linspace(1e-2, 20.0, 250)   # q = p / T; must be positive and uniform
 
-model = Model(m_mu, 1e-10, 1.0, "b")   # m sets x = m/T; massless boson axion, g = 1
+model = Model(m_mu, 1e-10, 1.0, "b")   # m sets the variable x = m/T; massless boson axion, g = 1
 model.changeGrid(x, q)
 
 ann = LeptonAnnihilationToAxionMB(m_mu, g_mu, 1 / f_a)
 pri = PrimakoffScatteringMB(m_mu, g_mu, 1 / f_a)
 
+# Tabulating the collision kernels makes the phase-space solve fast; building the
+# tables takes about half a minute.
+for process in (ann, pri):
+    model.add_process(process.tabulate(x, q))
+
 # Number-density equation: final comoving abundance Y = n/s. Takes seconds.
-Y = model.solve_nBE(x, lambda x_, Y_: ann.rate(x_, Y_) + pri.rate(x_, Y_), 0.0)
+Y = model.solve_nBE(x, Y0=0.0)
 print("Y (nBE) =", Y[-1])
 
-# Phase-space equation: the full spectrum. Tabulating the collision kernels
-# first makes it much faster; still expect minutes.
-for process in (ann, pri):
-    model.addCollisionTerm(process.tabulate(x, q).collisionTerm)
+# Phase-space equation: the full spectrum.
 
 model.solve_fBE(
     np.zeros(q.size),
@@ -63,8 +65,10 @@ To use a reheating history instead, pass a background to the model, e.g.
 ## Conventions
 
 - Energies and temperatures are in GeV.
-- `x = m/T`, with `m` the model's mass. Every process must be built with the same mass, since processes read `x` as `m1/T`.
-- The phase-space solver evolves `q^2 f(q)`, not `f(q)`. `getSolution()`, `equilibriumFunction()` and the `f`, `feq` arguments of collision terms all carry that factor.
+- The solvers integrate in `x = m/T`, with `m` the model's mass. It only sets the variable: processes added with `add_process` may have any mass.
+- A process implements `collision(T, q, f, f_eq)`, returning `C[f]/T` for the physical distribution `f(q)`, and `number_rate(T, Y)`. `add_collision(func)` takes a plain function with the same signature as `collision`.
+- The phase-space solver evolves `q^2 f(q)`, not `f(q)`: `f0`, `getSolution()` and `equilibriumFunction()` carry that factor.
+- Deprecated, still working: `addCollisionTerm`, `solve_nBE(x, Rate, Y0)` and `Process.collisionTerm(x, q, q^2 f, q^2 f_eq)`/`rate(x, Y)` use `x = m1/T` and the `q^2 f` form, and need every process mass to equal `m`.
 
 ## Scanning over the decay constant
 

@@ -599,3 +599,24 @@ def test_serial_main_exits_zero_when_every_point_solves(tmp_path, monkeypatch):
                          "--q_num", "4", "--output", str(tmp_path / "out.dat")])
 
     assert code == 0
+
+
+@pytest.mark.filterwarnings("error::DeprecationWarning")
+@pytest.mark.parametrize("mode", ["fbe", "nbe"])
+def test_the_scan_uses_no_deprecated_api(mode, monkeypatch):
+    """Registration is what this checks; the solves are stubbed, since an
+    untabulated muon fBE takes minutes."""
+
+    from PyBolt import boltzmann_solver as bz
+
+    monkeypatch.setattr(bz.Model, "solve_fBE", lambda self, f0, options: None)
+    monkeypatch.setattr(
+        bz.Model, "solve_nBE",
+        lambda self, x, Rate=None, Y0=0.0, solver_options=None: (
+            np.zeros(len(x)) if Rate is None else pytest.fail("Rate passed")
+        ),
+    )
+    args = fBE_LFC.parse_args(["--lepton", "muon", "--ratio", "1000", "--mode", mode,
+                               "--q_num", "30", "--output", "out.dat"])
+
+    fBE_LFC.solve_for_mode(1e8, fBE_LFC.build_config(args))
