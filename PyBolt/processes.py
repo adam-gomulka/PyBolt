@@ -198,7 +198,7 @@ class Process(ABC):
             The x = m1/T grid of this process (m1 its own mass) the solve will run
             over. Only its endpoints are used.
         q: np.array
-            The momentum grid. The table is tied to it, and ``collisionTerm`` will
+            The momentum grid. The table is tied to it, and ``collision`` will
             refuse a different one.
         n_points: int
             Number of x nodes.
