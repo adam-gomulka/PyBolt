@@ -238,6 +238,17 @@ def build_background(args, m_lepton, T_start):
     return PerturbativeReheating(T_rh=T_rh, T_start=T_start, T_max=T_max)
 
 
+def x_grid(m, T_start):
+    """The x = m/T output grid, from T_start down to T = m/X_FIN."""
+    if not T_start > m / X_FIN:
+        raise ValueError(
+            "--t-start-ratio must be above 1/{0:g}, got {1:g}: the run ends at "
+            "x = m/T = {0:g}, so it has to start hotter than that, otherwise it "
+            "would integrate backwards.".format(X_FIN, T_start / m)
+        )
+    return np.linspace(m / T_start, X_FIN, N_X)
+
+
 def build_config(args):
     """Assemble the run configuration from parsed command-line arguments."""
     m_lepton, g_lepton = lepton_properties(args.lepton)
@@ -249,7 +260,7 @@ def build_config(args):
         mDM=M_DM,
         g_x=G_X,
         T_start=T_start,
-        x_lin=np.linspace(m_lepton / T_start, X_FIN, N_X),
+        x_lin=x_grid(m_lepton, T_start),
         q_lin=np.linspace(args.q_min, args.q_max, args.q_num),
         simplify=args.simplify,
         channel=args.channel,
@@ -363,13 +374,15 @@ def header_for(config):
 def run_serial(config, f_vals, output, solver=None):
     """Solve the whole grid into one file, appending as each f value finishes.
 
-    ``solver(f_a, config)`` defaults to solve_for_mode.
+    ``solver(f_a, config)`` defaults to solve_for_mode. A failed f value is
+    reported and skipped. Returns the number of failures.
     """
     print("Writing results incrementally to {}...".format(output))
 
     if len(f_vals):
         prepare_kernel_tables(config)
 
+    failures = 0
     with open(output, "w") as handle:
         handle.write(header_for(config))
         if config.mode == "fbe":
@@ -383,9 +396,12 @@ def run_serial(config, f_vals, output, solver=None):
                 print("Error solving for f={:.2e}: {}".format(f_a, error),
                       file=sys.stderr)
                 sys.stderr.flush()
+                failures += 1
                 continue
             handle.write(axion_grid.format_row(f_a, distribution))
             handle.flush()
+
+    return failures
 
 
 def part_is_valid(path, expected_width):
@@ -627,8 +643,8 @@ def main(argv=None):
         except ParameterMismatch as error:
             print("ERROR: " + str(error), file=sys.stderr)
             return 2
-    else:
-        run_serial(config, f_vals, args.output)
+    elif run_serial(config, f_vals, args.output):
+        return 1
     return 0
 
 

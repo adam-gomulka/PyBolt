@@ -568,3 +568,34 @@ def test_run_parts_with_nproc_is_resumable(tmp_path):
 
     assert counts["skipped"] == 6
     assert counts["solved"] == 0
+
+
+@pytest.mark.parametrize("ratio", ["0.01", "0.0", "-5"])
+def test_a_start_too_cold_to_reach_x_fin_is_rejected(ratio):
+    """1/ratio >= X_FIN would make x_lin decrease and the solver run backwards."""
+    args = fBE_LFC.parse_args(["--lepton", "muon", "--ratio", ratio,
+                               "--output", "out.dat"])
+    with pytest.raises(ValueError, match="t-start-ratio"):
+        fBE_LFC.build_config(args)
+
+
+def test_serial_main_exits_nonzero_when_a_point_fails(tmp_path, monkeypatch):
+    def failing(f_a, config):
+        raise RuntimeError("integration failed")
+
+    monkeypatch.setattr(fBE_LFC, "solve_for_mode", failing)
+
+    code = fBE_LFC.main(["--lepton", "muon", "--ratio", "1000", "--f_num", "2",
+                         "--q_num", "4", "--output", str(tmp_path / "out.dat")])
+
+    assert code != 0
+
+
+def test_serial_main_exits_zero_when_every_point_solves(tmp_path, monkeypatch):
+    monkeypatch.setattr(fBE_LFC, "solve_for_mode",
+                        lambda f_a, cfg: np.zeros(len(cfg.q_lin)))
+
+    code = fBE_LFC.main(["--lepton", "muon", "--ratio", "1000", "--f_num", "2",
+                         "--q_num", "4", "--output", str(tmp_path / "out.dat")])
+
+    assert code == 0

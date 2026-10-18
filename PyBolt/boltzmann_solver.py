@@ -14,9 +14,34 @@ logger = logging.getLogger(__name__)
 
 P_TYPES = {"b": "boson", "f": "fermion", "m": "Maxwell-Boltzmann"}
 
+# Defaults for solve_nBE. atol sits far below any abundance of interest: freeze-in
+# yields for weak couplings reach 1e-10 and less, which atol = 1e-8 swamped.
+NBE_SOLVER_OPTIONS = {"method": "Radau", "rtol": 1e-6, "atol": 1e-30}
 
-def _check_q_grid(q: np.array) -> None:
-    """The q derivative stencil needs at least 4 positive, uniformly spaced points."""
+
+def _check_x_grid(x: np.array) -> np.array:
+    """x = m/T must be positive and strictly increasing; returns it as an array.
+
+    A decreasing grid would make solve_ivp integrate backwards in time.
+    """
+
+    x = np.asarray(x, dtype=float)
+    if x.ndim != 1 or x.size < 2:
+        raise ValueError("x grid must be a 1D array of at least 2 points")
+    if np.any(x <= 0.0):
+        raise ValueError("x grid must be positive (x = m/T)")
+    if np.any(np.diff(x) <= 0.0):
+        raise ValueError(
+            "x grid must be strictly increasing; x = m/T grows as the universe cools"
+        )
+    return x
+
+
+def _check_q_grid(q: np.array) -> np.array:
+    """The q derivative stencil needs at least 4 positive, uniformly spaced points.
+
+    Returns q as an array.
+    """
 
     q = np.asarray(q, dtype=float)
     if q.ndim != 1 or q.size < 4:
@@ -29,6 +54,7 @@ def _check_q_grid(q: np.array) -> None:
             "q grid must be increasing and uniformly spaced, e.g. np.linspace; "
             "the derivative in solve_fBE assumes a constant step"
         )
+    return q
 
 
 class Model:
@@ -52,7 +78,7 @@ class Model:
     p_type: str
         The DM particle spin type (b = boson, f = fermion, m = Maxwell-Boltzmann particle)
     x: np.array
-        The initial grid of x=m/T values [1]
+        The initial grid of x=m/T values; positive and strictly increasing [1]
     q: np.array
         The initial grid of DM momenta divided by T; positive and uniformly spaced [1]
     background: Background
@@ -84,7 +110,8 @@ class Model:
                     p_type,
                 )
             )
-        _check_q_grid(q)
+        x = _check_x_grid(x)
+        q = _check_q_grid(q)
 
         self._m = m
         self._mDM = mDM
@@ -131,7 +158,8 @@ class Model:
     def changeGrid(self, x_new: np.array, q_new: np.array) -> None:
         """ Changes the x and q grid for the model """
 
-        _check_q_grid(q_new)
+        x_new = _check_x_grid(x_new)
+        q_new = _check_q_grid(q_new)
 
         self._x = x_new
         self._q = q_new
@@ -269,16 +297,19 @@ class Model:
     # ***************************************************************************************************
     
 
-    def solve_nBE(self, x: np.array, Rate: Callable[[float,float],float], Y0: float) -> np.array:
+    def solve_nBE(self, x: np.array, Rate: Callable[[float,float],float], Y0: float,
+                  solver_options: dict = None) -> np.array:
         """
         The comoving number density Boltzmann equation solver function that takes an array of x values, the Rate of the process under investigation and the initial comoving abundance Y0 to calculate an array of comoving densities Y for the corresponding values of x.
 
         Rate is called with x = m/T of this model; a Process.rate reads it as m1/T.
+        solver_options are passed to solve_ivp on top of NBE_SOLVER_OPTIONS.
         The result is also stored and returned by getAbundance(). Raises RuntimeError
         if the integration fails.
 
         Authors: Maxim Laletin, Adam Gomułka
         """
+        x = _check_x_grid(x)
         self._check_mass_scale(Rate)
         self._warn_below_dof_table(x)
 
@@ -315,10 +346,8 @@ class Model:
             [x_start, x_end],
             [Y0],
             t_eval=x,
-            method="Radau",
-            rtol=1e-6,
-            atol=1e-8,
             vectorized=True,
+            **{**NBE_SOLVER_OPTIONS, **(solver_options or {})},
         )
 
         if not sol.success:

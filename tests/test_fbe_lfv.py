@@ -70,3 +70,28 @@ def test_nbe_and_fbe_yields_agree_roughly():
     Y_fbe = np.trapezoid(q2f, config.q_lin) * T_end**3 / (2 * np.pi**2) / s_ent(T_end)
 
     assert Y_fbe == pytest.approx(Y_nbe, rel=0.2)
+
+
+@pytest.mark.parametrize("ratio", ["0.01", "0.0", "-5"])
+def test_a_start_too_cold_to_reach_x_fin_is_rejected(ratio):
+    """1/ratio >= X_FIN would make x_lin decrease and the solver run backwards."""
+    with pytest.raises(ValueError, match="t-start-ratio"):
+        config_for_ratio(ratio)
+
+
+def config_for_ratio(ratio):
+    args = fBE_LFV.parse_args(["--lepton", "muon", "--ratio", ratio,
+                               "--output", "unused.dat"])
+    return fBE_LFV.build_config(args)
+
+
+def test_main_exits_nonzero_when_a_point_fails(tmp_path, monkeypatch):
+    def failing(f_a, config):
+        raise RuntimeError("integration failed")
+
+    monkeypatch.setattr(fBE_LFV, "solve_decay", failing)
+
+    code = fBE_LFV.main(["--lepton", "muon", "--ratio", "100", "--output",
+                         str(tmp_path / "fa.dat"), "--f_num", "2", "--q_num", "30"])
+
+    assert code != 0

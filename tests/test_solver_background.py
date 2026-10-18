@@ -151,9 +151,8 @@ def test_zero_rate_Y_falls_as_a_power_law_when_entropy_is_injected():
     x = np.linspace(1.0, 10.0, 20)
     model = make_model(background=ConstantWBackground(3.0 / 8.0), m=m, x=x)
 
-    # Y0 = 1 rather than a realistic abundance: solve_nBE hardcodes atol=1e-8, so a
-    # decaying solution starting at 1e-10 would sit entirely inside the solver's
-    # absolute tolerance and come back as numerical noise about zero.
+    # Y0 = 1 keeps this a pure test of the exponent; the small-abundance case is
+    # test_solve_nBE_resolves_a_realistically_small_abundance.
     Y = model.solve_nBE(x, zero_rate, 1.0)
 
     # 1e-4, not tighter: Radau runs at rtol=1e-6 here and Y decays through five
@@ -166,3 +165,32 @@ def test_dilution_exponent_is_five_for_reheating_scaling():
     bg = ConstantWBackground(3.0 / 8.0)
 
     np.testing.assert_allclose(bg.dln_sa3_dlnx(1e3), 5.0, rtol=1e-12)
+
+
+def test_solve_nBE_resolves_a_realistically_small_abundance():
+    """Freeze-in yields for weak couplings sit far below 1e-8, so the default
+    absolute tolerance must not swamp them."""
+
+    m = 1e4
+    x = np.linspace(1.0, 10.0, 20)
+    model = make_model(background=ConstantWBackground(3.0 / 8.0), m=m, x=x)
+
+    Y = model.solve_nBE(x, zero_rate, 1e-10)
+
+    np.testing.assert_allclose(Y, 1e-10 * x ** (-5.0), rtol=1e-4)
+
+
+def test_solve_nBE_passes_solver_options_through(monkeypatch):
+    seen = {}
+    real_solve_ivp = bz.solve_ivp
+
+    def recording_solve_ivp(*args, **kwargs):
+        seen.update(kwargs)
+        return real_solve_ivp(*args, **kwargs)
+
+    monkeypatch.setattr(bz, "solve_ivp", recording_solve_ivp)
+    make_model().solve_nBE(X, zero_rate, 1e-10, {"method": "LSODA", "atol": 1e-30})
+
+    assert seen["method"] == "LSODA"
+    assert seen["atol"] == 1e-30
+    assert seen["rtol"] == 1e-6  # defaults fill in what the caller leaves out

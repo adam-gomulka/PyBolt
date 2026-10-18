@@ -95,7 +95,7 @@ def build_config(args):
         m_parent=m_parent,
         m_daughter=m_daughter,
         T_start=T_start,
-        x_lin=np.linspace(m_parent / T_start, fBE_LFC.X_FIN, fBE_LFC.N_X),
+        x_lin=fBE_LFC.x_grid(m_parent, T_start),
         q_lin=np.linspace(args.q_min, args.q_max, args.q_num),
         background=fBE_LFC.build_background(args, m_parent, T_start),
         mode=args.mode,
@@ -133,7 +133,8 @@ def main(argv=None):
     os.makedirs(directory, exist_ok=True)
 
     f_vals = axion_grid.f_grid(args.f_min, args.f_max, args.f_num)
-    fBE_LFC.run_serial(config, f_vals, args.output, solver=solve_decay)
+    if fBE_LFC.run_serial(config, f_vals, args.output, solver=solve_decay):
+        return 1
     return 0
 
 

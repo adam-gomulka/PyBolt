@@ -64,3 +64,31 @@ def test_run_below_dof_table_warns():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         m._warn_below_dof_table(np.linspace(1.0, 30.0, 5))
+
+
+def test_list_grids_are_stored_as_arrays_the_solver_can_use():
+    m = model(x=[1.0, 1.5, 2.0], q=list(Q))
+    assert isinstance(m.getX(), np.ndarray)
+    assert isinstance(m.getQ(), np.ndarray)
+
+    m.changeGrid([1.0, 1.5, 2.0], list(Q))
+    m.addCollisionTerm(lambda x, q, f, feq: np.zeros_like(q))
+    m.solve_fBE(np.zeros(Q.size), {"method": "LSODA"})
+
+    assert m.getSolution().shape == (3, Q.size)
+
+
+@pytest.mark.parametrize("x", [
+    np.linspace(2.0, 1.0, 5),        # decreasing: would integrate backwards in time
+    np.array([1.0, 2.0, 2.0, 3.0]),  # repeated point
+    np.linspace(0.0, 2.0, 5),        # contains x = 0
+    np.array([1.0]),                 # nothing to integrate over
+    np.ones((2, 3)),                 # not 1D
+])
+def test_bad_x_grid_is_rejected(x):
+    with pytest.raises(ValueError, match="x grid"):
+        model(x=x)
+    with pytest.raises(ValueError, match="x grid"):
+        model().changeGrid(x, Q)
+    with pytest.raises(ValueError, match="x grid"):
+        model().solve_nBE(x, lambda x_, Y_: 0.0 * Y_, 0.0)
