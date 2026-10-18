@@ -1,4 +1,5 @@
 import os
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -609,13 +610,18 @@ def test_the_scan_uses_no_deprecated_api(mode, monkeypatch):
 
     from PyBolt import boltzmann_solver as bz
 
-    monkeypatch.setattr(bz.Model, "solve_fBE", lambda self, f0, options: None)
-    monkeypatch.setattr(
-        bz.Model, "solve_nBE",
-        lambda self, x, Rate=None, Y0=0.0, solver_options=None: (
-            np.zeros(len(x)) if Rate is None else pytest.fail("Rate passed")
-        ),
-    )
+    def fake_fbe(self, f0=None, solver_options=None, *, f_init=None):
+        if f0 is not None:
+            pytest.fail("f0 passed")
+        return SimpleNamespace(q2f=np.zeros((len(self.getX()), len(self.getQ()))))
+
+    def fake_nbe(self, x, Rate=None, Y0=0.0, solver_options=None):
+        if Rate is not None:
+            pytest.fail("Rate passed")
+        return SimpleNamespace(Y=np.zeros(len(x)))
+
+    monkeypatch.setattr(bz.Model, "solve_fBE", fake_fbe)
+    monkeypatch.setattr(bz.Model, "solve_nBE", fake_nbe)
     args = fBE_LFC.parse_args(["--lepton", "muon", "--ratio", "1000", "--mode", mode,
                                "--q_num", "30", "--output", "out.dat"])
 

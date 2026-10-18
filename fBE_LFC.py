@@ -314,7 +314,8 @@ def prepare_kernel_tables(config):
 
 
 def solve_distribution(f_a, config):
-    """Solve the full Boltzmann equation for one f_a; returns the final f(q)."""
+    """Solve the full Boltzmann equation for one f_a; returns the final q^2 f(q),
+    which is what the part files store."""
     inv_f = 1.0 / f_a
 
     model = bz.Model(
@@ -326,8 +327,8 @@ def solve_distribution(f_a, config):
     for process in make_processes(config, inv_f):
         model.add_process(process)
 
-    model.solve_fBE(np.zeros(len(config.q_lin)), config.solver_options)
-    return model.getSolution()[-1, :]
+    result = model.solve_fBE(solver_options=config.solver_options)
+    return result.q2f[-1, :]
 
 
 def solve_number_density(f_a, config):
@@ -343,9 +344,9 @@ def solve_number_density(f_a, config):
     for process in make_processes(config, inv_f):
         model.add_process(process)
 
-    abundance = model.solve_nBE(config.x_lin, Y0=Y0)
+    Y = model.solve_nBE(config.x_lin, Y0=Y0).Y
 
-    return np.array([abundance[-1]])
+    return np.array([Y[-1]])
 
 
 def solve_for_mode(f_a, config):

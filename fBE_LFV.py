@@ -103,7 +103,7 @@ def build_config(args):
 
 
 def solve_decay(f_a, config):
-    """Final f(q) (fbe) or [Y] (nbe) for one f_a."""
+    """Final q^2 f(q) (fbe) or [Y] (nbe) for one f_a."""
     model = bz.Model(
         config.m_parent, fBE_LFC.M_DM, fBE_LFC.G_X, fBE_LFC.PARTICLE_TYPE,
         background=config.background,
@@ -115,11 +115,10 @@ def solve_decay(f_a, config):
     model.add_process(decay)
 
     if config.mode == "nbe":
-        Y = model.solve_nBE(config.x_lin, Y0=fBE_LFC.Y0)
+        Y = model.solve_nBE(config.x_lin, Y0=fBE_LFC.Y0).Y
         return np.array([Y[-1]])
 
-    model.solve_fBE(np.zeros(len(config.q_lin)), config.solver_options)
-    return model.getSolution()[-1, :]
+    return model.solve_fBE(solver_options=config.solver_options).q2f[-1, :]
 
 
 def main(argv=None):
