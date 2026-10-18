@@ -32,8 +32,7 @@ def model(m=M_MU, x=X):
 
 
 def final_q2f(m):
-    m.solve_fBE(np.zeros(Q.size), SOLVER_OPTIONS)
-    return m.getSolution()[-1]
+    return m.solve_fBE(solver_options=SOLVER_OPTIONS).q2f[-1]
 
 
 @pytest.fixture(scope="module")
@@ -113,7 +112,7 @@ def test_add_collision_takes_the_physical_distribution():
 
     m = model()
     m.add_collision(term)
-    m.solve_fBE(np.zeros(Q.size), SOLVER_OPTIONS)
+    m.solve_fBE(solver_options=SOLVER_OPTIONS)
 
     # LSODA may evaluate slightly past the end of the interval, hence the margin.
     assert 0.9 * M_MU / X[-1] <= seen["T"] <= M_MU / X[0]
@@ -134,8 +133,8 @@ def test_decay_gives_the_same_yield_both_ways():
     new.add_process(decay())
 
     with pytest.warns(DeprecationWarning):
-        Y_legacy = legacy.solve_nBE(X_NBE, decay().rate, 0.0)
-    Y_new = new.solve_nBE(X_NBE, Y0=0.0)
+        Y_legacy = legacy.solve_nBE(X_NBE, decay().rate, 0.0).Y
+    Y_new = new.solve_nBE(X_NBE, Y0=0.0).Y
 
     np.testing.assert_allclose(Y_new, Y_legacy, rtol=1e-12)
 
@@ -146,8 +145,8 @@ def test_the_yield_does_not_depend_on_the_model_mass():
     native.add_process(decay())
     rescaled.add_process(decay())
 
-    np.testing.assert_allclose(rescaled.solve_nBE(X_NBE / M_MU),
-                               native.solve_nBE(X_NBE), rtol=1e-4)
+    np.testing.assert_allclose(rescaled.solve_nBE(X_NBE / M_MU).Y,
+                               native.solve_nBE(X_NBE).Y, rtol=1e-4)
 
 
 def test_solve_nbe_sums_every_registered_process():
@@ -160,7 +159,7 @@ def test_solve_nbe_sums_every_registered_process():
 
     # 4 x rate vs rate summed four times: equal up to rounding, which Radau's
     # adaptive steps amplify a little.
-    np.testing.assert_allclose(two.solve_nBE(X_NBE), one.solve_nBE(X_NBE), rtol=1e-5)
+    np.testing.assert_allclose(two.solve_nBE(X_NBE).Y, one.solve_nBE(X_NBE).Y, rtol=1e-5)
 
 
 def test_solve_nbe_without_processes_or_rate_is_refused():

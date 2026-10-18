@@ -80,7 +80,8 @@ def test_constructor_accepts_differently_sized_x_and_q_grids():
 
     model = bz.Model(M, MDM, G_DOF, "m", np.linspace(1.0, 10.0, 20), np.linspace(0.1, 15.0, 30))
 
-    assert model.getSolution().shape == (20, 30)
+    with pytest.warns(DeprecationWarning, match="getSolution"):
+        assert model.getSolution().shape == (20, 30)
 
 
 # -- wiring -------------------------------------------------------------------
@@ -101,24 +102,24 @@ def test_model_accepts_an_injected_background():
 def test_solve_fBE_reproduces_the_pre_refactor_distribution():
     model = make_model()
     model.addCollisionTerm(lambda x_, q_, f_, feq_: A_COLL * (feq_ - f_))
-    model.solve_fBE(np.zeros_like(Q), SOLVER_OPTIONS)
+    result = model.solve_fBE(solver_options=SOLVER_OPTIONS)
 
-    np.testing.assert_allclose(model.getSolution()[-1, :], GOLDEN_F_FINAL, rtol=1e-6)
+    np.testing.assert_allclose(result.q2f[-1, :], GOLDEN_F_FINAL, rtol=1e-6)
 
 
 def test_solve_fBE_reproduces_the_pre_refactor_comoving_density():
     model = make_model()
     model.addCollisionTerm(lambda x_, q_, f_, feq_: A_COLL * (feq_ - f_))
-    model.solve_fBE(np.zeros_like(Q), SOLVER_OPTIONS)
+    result = model.solve_fBE(solver_options=SOLVER_OPTIONS)
 
-    np.testing.assert_allclose(model.getDensity(), GOLDEN_Y, rtol=1e-6, atol=1e-20)
+    np.testing.assert_allclose(result.density(), GOLDEN_Y, rtol=1e-6, atol=1e-20)
 
 
 def test_solve_nBE_holds_Y_fixed_when_nothing_is_produced():
     """Entropy is conserved on the standard background, so the new dilution term
     must contribute exactly nothing."""
 
-    Y = make_model().solve_nBE(X, zero_rate, 1e-10)
+    Y = make_model().solve_nBE(X, zero_rate, 1e-10).Y
 
     np.testing.assert_allclose(Y, 1e-10, rtol=1e-12)
 
@@ -153,7 +154,7 @@ def test_zero_rate_Y_falls_as_a_power_law_when_entropy_is_injected():
 
     # Y0 = 1 keeps this a pure test of the exponent; the small-abundance case is
     # test_solve_nBE_resolves_a_realistically_small_abundance.
-    Y = model.solve_nBE(x, zero_rate, 1.0)
+    Y = model.solve_nBE(x, zero_rate, 1.0).Y
 
     # 1e-4, not tighter: Radau runs at rtol=1e-6 here and Y decays through five
     # decades, so accumulated integration error reaches ~3e-5. The exponent is what
@@ -175,7 +176,7 @@ def test_solve_nBE_resolves_a_realistically_small_abundance():
     x = np.linspace(1.0, 10.0, 20)
     model = make_model(background=ConstantWBackground(3.0 / 8.0), m=m, x=x)
 
-    Y = model.solve_nBE(x, zero_rate, 1e-10)
+    Y = model.solve_nBE(x, zero_rate, 1e-10).Y
 
     np.testing.assert_allclose(Y, 1e-10 * x ** (-5.0), rtol=1e-4)
 
@@ -202,6 +203,6 @@ def test_add_collision_reproduces_the_pre_refactor_distribution():
 
     model = make_model()
     model.add_collision(lambda T_, q_, f_, feq_: A_COLL * q_**2 * (feq_ - f_))
-    model.solve_fBE(np.zeros_like(Q), SOLVER_OPTIONS)
+    result = model.solve_fBE(solver_options=SOLVER_OPTIONS)
 
-    np.testing.assert_allclose(model.getSolution()[-1, :], GOLDEN_F_FINAL, rtol=1e-6)
+    np.testing.assert_allclose(result.q2f[-1, :], GOLDEN_F_FINAL, rtol=1e-6)

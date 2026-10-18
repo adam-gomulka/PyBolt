@@ -1,6 +1,6 @@
 """A failed fBE integration must raise, not leave a solution of zeros behind.
 
-Otherwise getSolution() returns the zeros changeGrid allocated, and fBE_LFC would
+Otherwise the deprecated getSolution() returns zeros, and fBE_LFC would
 write them as a valid part file that part_is_valid (width only) never retries.
 
 solve_ivp is replaced here rather than driven into a real failure, because which
@@ -38,7 +38,7 @@ def test_solve_fbe_raises_when_the_integration_fails(integration_fails):
     model = small_model()
 
     with pytest.raises(RuntimeError, match="Required step size is too small"):
-        model.solve_fBE(np.zeros(30), {"method": "LSODA"})
+        model.solve_fBE(solver_options={"method": "LSODA"})
 
 
 def test_solve_nbe_raises_when_the_integration_fails(integration_fails):
@@ -46,15 +46,15 @@ def test_solve_nbe_raises_when_the_integration_fails(integration_fails):
 
     with pytest.raises(RuntimeError, match="Required step size is too small"):
         model.solve_nBE(np.linspace(1.0, 2.0, 5), lambda x, Y: 0.0 * Y, 1.0)
-    assert model.getAbundance() is None
+    assert model._nbe_result is None
 
 
 def test_solve_nbe_stores_the_abundance():
     model = small_model()
 
-    Y = model.solve_nBE(np.linspace(1.0, 2.0, 5), lambda x, Y: 0.0 * Y, 1.0)
+    result = model.solve_nBE(np.linspace(1.0, 2.0, 5), lambda x, Y: 0.0 * Y, 1.0)
 
-    assert model.getAbundance() is Y
+    assert model._nbe_result is result
 
 
 def test_fbe_lfc_marks_a_failed_integration_as_failed_not_solved(

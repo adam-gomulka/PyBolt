@@ -184,3 +184,151 @@ def test_the_array_view_of_the_nbe_result_is_a_writable_copy():
         a = np.asarray(r)
     a[0] = 0.0
     assert r.Y[0] == Y_VALUES[0]
+
+
+# -- Model returns results; the old readers are deprecated aliases ---------------
+
+from PyBolt import boltzmann_solver as bz
+
+QM = np.linspace(0.1, 15.0, 30)
+XM = np.linspace(1.0, 10.0, 20)
+FBE_OPTIONS = {"method": "LSODA", "rtol": 1e-8, "atol": 1e-12}
+A_COLL = 1e-18
+
+
+class Nothing(bz.Process):
+    """A process that produces nothing, for solves that should leave Y alone."""
+
+    def __init__(self):
+        super().__init__(1.0, 1.0, 0.0)
+
+    def collision(self, T, q, f, f_eq):
+        return np.zeros_like(q)
+
+    def number_rate(self, T, Y):
+        return np.zeros_like(np.atleast_1d(Y))
+
+
+def relaxing_model():
+    model = bz.Model(1.0, 0.1, 1.0, "m", x=XM, q=QM)
+    model.add_collision(lambda T, q, f, f_eq: A_COLL * q**2 * (f_eq - f))
+    return model
+
+
+def zero_number_rate_model():
+    model = bz.Model(1.0, 0.1, 1.0, "m", x=XM, q=QM)
+    model.add_process(Nothing())
+    return model
+
+
+def test_solve_fbe_returns_a_result_that_outlives_changes_to_the_model(recwarn):
+    model = relaxing_model()
+
+    result = model.solve_fBE(solver_options=FBE_OPTIONS)
+    q2f = result.q2f.copy()
+    model.changeGrid(np.linspace(1.0, 3.0, 5), np.linspace(0.2, 10.0, 12))
+    model.solve_fBE(solver_options=FBE_OPTIONS)
+
+    np.testing.assert_array_equal(result.q2f, q2f)
+    np.testing.assert_array_equal(result.x, XM)
+    np.testing.assert_array_equal(result.q, QM)
+    assert (result.m, result.mDM, result.g_dof, result.p_type) == (1.0, 0.1, 1.0, "m")
+    assert result.background is model.getBackground()
+    assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
+
+
+def test_solve_fbe_fills_in_the_solver_info():
+    info = relaxing_model().solve_fBE(solver_options=FBE_OPTIONS).info
+    assert info.method == "LSODA" and info.status == 0
+    assert info.nfev > 0 and info.elapsed >= 0.0
+    assert info.options["rtol"] == 1e-8
+
+
+def test_f_init_is_the_physical_f_and_f0_the_deprecated_q2f():
+    g = 0.2 * np.exp(-QM)
+
+    new = relaxing_model().solve_fBE(f_init=g, solver_options=FBE_OPTIONS)
+    with pytest.warns(DeprecationWarning, match="f_init") as record:
+        old = relaxing_model().solve_fBE(QM**2 * g, FBE_OPTIONS)
+
+    assert record[0].filename == __file__
+    np.testing.assert_allclose(new.q2f, old.q2f, rtol=1e-6)
+    np.testing.assert_allclose(new.q2f[0], QM**2 * g, rtol=1e-12)
+
+
+def test_no_initial_condition_starts_from_zero():
+    """LSODA reports x[0] after its first internal step, so not exactly zero."""
+    q2f = relaxing_model().solve_fBE(solver_options=FBE_OPTIONS).q2f
+    np.testing.assert_allclose(q2f[0], 0.0, atol=1e-12 * q2f[-1].max())
+
+
+def test_f0_and_f_init_together_are_refused():
+    with pytest.raises(TypeError, match="f_init"):
+        relaxing_model().solve_fBE(np.zeros(QM.size), FBE_OPTIONS, f_init=np.zeros(QM.size))
+
+
+def test_a_wrong_shaped_initial_condition_is_refused():
+    with pytest.raises(ValueError, match="q grid"):
+        relaxing_model().solve_fBE(f_init=np.zeros(QM.size + 1))
+
+
+def test_solve_nbe_returns_a_result_with_y_and_info():
+    result = zero_number_rate_model().solve_nBE(XM, Y0=1e-10)
+
+    assert isinstance(result, NBEResult)
+    np.testing.assert_allclose(result.Y, 1e-10, rtol=1e-12)
+    assert result.Y0 == 1e-10 and result.m == 1.0
+    assert result.info.method == "Radau" and result.info.nfev > 0
+
+
+@pytest.mark.filterwarnings("ignore:FigureCanvasAgg is non-interactive")
+def test_the_old_readers_warn_at_the_callers_line_and_return_the_last_result():
+    model = relaxing_model()
+    fbe = model.solve_fBE(solver_options=FBE_OPTIONS)
+
+    with pytest.warns(DeprecationWarning, match="q2f") as record:
+        np.testing.assert_array_equal(model.getSolution(), fbe.q2f)
+    assert record[0].filename == __file__
+    with pytest.warns(DeprecationWarning, match="density"):
+        np.testing.assert_array_equal(model.getDensity(), fbe.density())
+    with pytest.warns(DeprecationWarning, match="plot_final"):
+        _, _, lines = model.plotFinalPDF(show=False)
+    np.testing.assert_array_equal(lines["fBE"].get_ydata(), fbe.q2f[-1])
+    with pytest.warns(DeprecationWarning, match="plot_2d"):
+        model.plot2D()
+
+
+def test_get_abundance_warns_and_returns_the_last_y():
+    model = zero_number_rate_model()
+    nbe = model.solve_nBE(XM, Y0=1e-10)
+
+    with pytest.warns(DeprecationWarning, match=r"result\.Y") as record:
+        assert model.getAbundance() is nbe.Y
+    assert record[0].filename == __file__
+
+
+def test_the_old_readers_before_any_solve_behave_as_before():
+    model = bz.Model(1.0, 0.1, 1.0, "m", x=XM, q=QM)
+    with pytest.warns(DeprecationWarning):
+        assert model.getAbundance() is None
+    with pytest.warns(DeprecationWarning):
+        np.testing.assert_array_equal(model.getSolution(), np.zeros((XM.size, QM.size)))
+    with pytest.warns(DeprecationWarning):
+        np.testing.assert_array_equal(model.getDensity(), np.zeros(XM.size))
+
+
+def test_change_grid_resets_the_stored_fbe_result():
+    model = relaxing_model()
+    model.solve_fBE(solver_options=FBE_OPTIONS)
+    model.changeGrid(np.linspace(1.0, 3.0, 5), np.linspace(0.2, 10.0, 12))
+    with pytest.warns(DeprecationWarning):
+        np.testing.assert_array_equal(model.getSolution(), np.zeros((5, 12)))
+
+
+@pytest.mark.filterwarnings("ignore:FigureCanvasAgg is non-interactive")
+def test_the_plot_aliases_need_a_solve_first():
+    model = bz.Model(1.0, 0.1, 1.0, "m", x=XM, q=QM)
+    with pytest.warns(DeprecationWarning), pytest.raises(RuntimeError, match="solve_fBE"):
+        model.plotFinalPDF(show=False)
+    with pytest.warns(DeprecationWarning), pytest.raises(RuntimeError, match="solve_fBE"):
+        model.plot2D()

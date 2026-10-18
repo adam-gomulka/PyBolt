@@ -73,9 +73,9 @@ def test_list_grids_are_stored_as_arrays_the_solver_can_use():
 
     m.changeGrid([1.0, 1.5, 2.0], list(Q))
     m.addCollisionTerm(lambda x, q, f, feq: np.zeros_like(q))
-    m.solve_fBE(np.zeros(Q.size), {"method": "LSODA"})
+    result = m.solve_fBE(solver_options={"method": "LSODA"})
 
-    assert m.getSolution().shape == (3, Q.size)
+    assert result.q2f.shape == (3, Q.size)
 
 
 @pytest.mark.parametrize("x", [

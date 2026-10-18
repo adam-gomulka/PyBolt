@@ -66,8 +66,9 @@ def advect(background, n_q=250, n_x=200, x_1=X_1):
     q = np.linspace(1e-2, Q_MAX, n_q)
     model = bz.Model(M_MU, 1e-10, 1.0, "b", background=background)
     model.changeGrid(np.linspace(X_0, x_1, n_x), q)
-    model.solve_fBE(initial_bump(q), dict(SOLVER))
-    return q, model.getSolution()[-1, :]
+    # initial_bump is the q^2 f shape; f_init takes the physical f
+    result = model.solve_fBE(f_init=initial_bump(q) / q**2, solver_options=dict(SOLVER))
+    return q, result.q2f[-1, :]
 
 
 def shrink_factor(background, x_1=X_1):

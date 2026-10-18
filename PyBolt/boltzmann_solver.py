@@ -1,8 +1,8 @@
 import numpy as np
-import matplotlib.pyplot as plt
 from .cosmology import s_ent, LOG10_T_TABLE_MIN
 from .background import StandardCosmology
 from .processes import Process
+from .results import FBEResult, NBEResult, SolverInfo, q2_f_eq
 from scipy.integrate import solve_ivp
 import time
 import logging
@@ -62,9 +62,10 @@ class Model:
     A class that defines a DM model with all the necessary parameters and processes that are relevant for the DM phase-space evolution,
     as well as a grid of x and q values that is used for the solution of the density and phase-space equations
 
-    The phase-space solver evolves q^2 f(q), not f(q) itself: ``getSolution`` and
-    ``equilibriumFunction`` return q^2 times the distribution function. Processes and
-    ``add_collision`` terms see the physical f and the temperature T.
+    The phase-space solver evolves q^2 f(q) internally. solve_fBE returns an FBEResult
+    exposing both q2f and the physical f, and takes the initial condition as the
+    physical f_init; equilibriumFunction returns q^2 f_eq. Processes and add_collision
+    terms see the physical f and the temperature T.
 
     Parameters
     ----------
@@ -123,13 +124,11 @@ class Model:
         self._x = x
         self._q = q
 
-        self._f = np.zeros(
-            (np.size(self._x), np.size(self._q)), dtype=float
-        )  # solution of the fBE - matrix of size Nx*Nq
+        self._fbe_result = None  # FBEResult of the last solve_fBE on this grid
+        self._nbe_result = None  # NBEResult of the last solve_nBE
         self._processes = []  # Process objects: collision() for the fBE, number_rate() for the nBE
         self._collisions = []  # func(T, q, f, f_eq) with the physical f
         self._collision_terms = []  # deprecated func(x, q, q^2 f, q^2 f_eq)
-        self._Y = None  # solution of the nBE
 
     def getX(self) -> np.array:
         """ Returns the vector of x values in the grid """
@@ -142,14 +141,27 @@ class Model:
         return self._q
 
     def getSolution(self) -> np.array:
-        """ Returns the solution of the fBE, q^2 f(q), as an Nx x Nq matrix """
+        """ Deprecated: use solve_fBE(...).q2f (or .f for the physical f).
 
-        return self._f
+        q^2 f(q) of the last solve_fBE as an Nx x Nq matrix; zeros before any solve
+        on the current grid. """
+
+        warnings.warn(
+            "getSolution is deprecated; use the result of solve_fBE: result.q2f, or "
+            "result.f for the physical f", DeprecationWarning, stacklevel=2,
+        )
+        if self._fbe_result is None:
+            return np.zeros((self._x.size, self._q.size), dtype=float)
+        return self._fbe_result.q2f
 
     def getAbundance(self) -> np.array:
-        """ Returns Y = n/s from the last solve_nBE, on the x grid passed to it """
+        """ Deprecated: use solve_nBE(...).Y. Y = n/s from the last solve_nBE, or None """
 
-        return self._Y
+        warnings.warn(
+            "getAbundance is deprecated; use the result of solve_nBE: result.Y",
+            DeprecationWarning, stacklevel=2,
+        )
+        return None if self._nbe_result is None else self._nbe_result.Y
 
     def getBackground(self):
         """ Returns the expansion history the model is being solved against """
@@ -164,18 +176,12 @@ class Model:
 
         self._x = x_new
         self._q = q_new
-        self._f = np.zeros((np.size(x_new), np.size(q_new)), dtype=float)
+        self._fbe_result = None
 
     def equilibriumFunction(self, q: np.array) -> np.array:
         """ q^2 f_eq(q) for the DM spin type (massless), for a given vector of q values """
 
-        match self._p_type:
-            case "b":
-                return q**2 / (np.exp(q) - 1.0)
-            case "f":
-                return q**2 / (np.exp(q) + 1.0)
-            case "m":
-                return q**2 * np.exp(-q)
+        return q2_f_eq(q, self._p_type)
 
     def add_process(self, process) -> None:
         """Add a Process to both equations: its collision() to solve_fBE and its
@@ -276,19 +282,42 @@ class Model:
 
     
     # ***************************************************************************************************
-    def solve_fBE(self, f0: np.array, solver_options: dict) -> None:
+    def solve_fBE(self, f0: np.array = None, solver_options: dict = None, *,
+                  f_init: np.array = None) -> FBEResult:
         """
-        The full Boltzmann equation solver function that takes an initial DM distribution (f0: np.array) and computes
-        the distribution function on the x grid of the model, integrating the collision terms registered with add_process and
-        add_collision (and the deprecated addCollisionTerm)
+        The full Boltzmann equation solver function: evolves the DM distribution on the
+        x grid of the model from the physical initial distribution f_init (zero if not
+        given), integrating the collision terms registered with add_process and
+        add_collision (and the deprecated addCollisionTerm). solver_options are passed
+        to solve_ivp.
 
-        f0 and the stored solution are q^2 f(q).
+        Returns an FBEResult, which is also what the deprecated getSolution() and
+        getDensity() read. Passing f0, q^2 times the initial distribution, is
+        deprecated. Raises RuntimeError if the integration fails.
 
         Authors: Maxim Laletin, Michal Lukawski
         """
 
         x = self._x
         q = self._q
+        if f0 is not None and f_init is not None:
+            raise TypeError(
+                "pass f_init (the physical f) or the deprecated f0 (q^2 f), not both"
+            )
+        if f0 is not None:
+            warnings.warn(
+                "solve_fBE(f0) is deprecated: f0 is q^2 f; pass f_init=... with the "
+                "physical f", DeprecationWarning, stacklevel=2,
+            )
+        initial = f0 if f0 is not None else f_init
+        initial = np.zeros_like(q) if initial is None else np.asarray(initial, dtype=float)
+        if initial.shape != q.shape:
+            raise ValueError(
+                "the initial condition needs one value per q grid point, shape "
+                "({},); got {}".format(q.size, initial.shape)
+            )
+        fq0 = initial if f0 is not None else q**2 * initial
+        solver_options = dict(solver_options or {})
         self._warn_below_dof_table(x)
 
         # Sizes of x and q arrays
@@ -343,30 +372,36 @@ class Model:
         start_time = time.time()
 
         # Solving a system of ODEs for each momentum mode
-        fBE_sol = solve_ivp(fBE_RHS, [x[0], x[-1]], f0, t_eval=x, **solver_options)
+        fBE_sol = solve_ivp(fBE_RHS, [x[0], x[-1]], fq0, t_eval=x, **solver_options)
 
         if not fBE_sol.success:
             raise RuntimeError(f"solve_fBE integration failed: {fBE_sol.message}")
 
         total_time = time.time() - start_time
         logger.info(f"solve_fBE completed in {total_time:.2f} seconds")
-        self._f = np.transpose(fBE_sol.y)
+        self._fbe_result = FBEResult(
+            x=x, q=q, q2f=np.transpose(fBE_sol.y), m=self._m, mDM=self._mDM,
+            g_dof=self._g, p_type=self._p_type, background=self._bg,
+            info=SolverInfo.from_solution(fBE_sol, solver_options, total_time),
+        )
+        return self._fbe_result
 
     # ***************************************************************************************************
     
 
     def solve_nBE(self, x: np.array, Rate: Callable[[float, float], float] = None,
-                  Y0: float = 0.0, solver_options: dict = None) -> np.array:
+                  Y0: float = 0.0, solver_options: dict = None) -> NBEResult:
         """
         Solve the comoving number density Boltzmann equation on the x = m/T grid x,
-        from the initial comoving abundance Y0, and return Y on that grid.
+        from the initial comoving abundance Y0, and return an NBEResult with Y on
+        that grid.
 
         The rate is the sum of number_rate(T, Y) over the processes added with
         add_process. Passing Rate(x, Y) instead, with x = m/T of this model, is
         deprecated, and then the processes registered with add_process are not used.
         solver_options are passed to solve_ivp on top of NBE_SOLVER_OPTIONS.
-        The result is also stored and returned by getAbundance(). Raises RuntimeError
-        if the integration fails.
+        The result is also what the deprecated getAbundance() reads. Raises
+        RuntimeError if the integration fails.
 
         Authors: Maxim Laletin, Adam Gomułka
         """
@@ -421,13 +456,14 @@ class Model:
         logger.info("Starting solve_nBE...")
 
         # Solve the differential equation
+        options = {**NBE_SOLVER_OPTIONS, **(solver_options or {})}
         sol = solve_ivp(
             YBE_RHS,
             [x_start, x_end],
             [Y0],
             t_eval=x,
             vectorized=True,
-            **{**NBE_SOLVER_OPTIONS, **(solver_options or {})},
+            **options,
         )
 
         if not sol.success:
@@ -435,72 +471,48 @@ class Model:
 
         total_time = time.time() - start_time
         logger.info(f"solve_nBE completed in {total_time:.2f} seconds")
-        self._Y = sol.y[0]
-
-        return self._Y
+        self._nbe_result = NBEResult(
+            x=x, Y=sol.y[0], Y0=Y0, m=self._m, background=self._bg,
+            info=SolverInfo.from_solution(sol, options, total_time),
+        )
+        return self._nbe_result
 
 
     # ***************************************************************************************************
 
 
     def getDensity(self) -> np.array:
-        """
-        Return the comoving density values from the solution of the fBE (by using a trapezoidal rule to integrate the distribution accordingly) [1]
-        """
+        """ Deprecated: use solve_fBE(...).density(). Comoving density of the last
+        solve_fBE on the x grid; zeros before any solve """
 
-        Y_pde = (
-            self._g
-            * np.trapezoid(self._f, self._q, axis=1)
-            * (self._m / self._x) ** 3
-            / 2
-            / np.pi**2
-            / s_ent(self._m / self._x)
+        warnings.warn(
+            "getDensity is deprecated; use the result of solve_fBE: result.density()",
+            DeprecationWarning, stacklevel=2,
         )
+        if self._fbe_result is None:
+            return np.zeros(self._x.size, dtype=float)
+        return self._fbe_result.density()
 
-        return Y_pde
+    def _last_fbe_result_to_plot(self) -> FBEResult:
+        if self._fbe_result is None:
+            raise RuntimeError("no solve_fBE result to plot; call solve_fBE first")
+        return self._fbe_result
 
     def plot2D(self):
-        """ Create a 2D color plot to represent the solution of the fBE in x and q """
+        """ Deprecated: use solve_fBE(...).plot_2d() """
 
-        mesh_q, mesh_x = np.meshgrid(self._q, self._x)
-
-        plt.figure()
-        plt.pcolormesh(mesh_q, mesh_x, self._f)
-        plt.colorbar()
-        plt.gca().set_title("fBE solution")
-        plt.xlabel("q")
-        plt.ylabel("x")
-        plt.show()
+        warnings.warn(
+            "plot2D is deprecated; use the result of solve_fBE: result.plot_2d()",
+            DeprecationWarning, stacklevel=2,
+        )
+        self._last_fbe_result_to_plot().plot_2d()
 
     def plotFinalPDF(self, ax=None, show=True, f_kwargs=None, eq_kwargs=None):
-        """ Plot the final q^2 f(q) against the equilibrium shape with the same number density """
+        """ Deprecated: use solve_fBE(...).plot_final(...) """
 
-        f_kwargs = {"label": "fBE solution", **(f_kwargs or {})}
-        eq_kwargs = {"linestyle": "--", "label": "equilibrium shape, same density",
-                     **(eq_kwargs or {})}
-
-        f_final = self._f[-1, :]
-        q = self._q
-
-        # Normalised on the grid itself, so it holds for any g_dof and p_type.
-        eq_shape = self.equilibriumFunction(q)
-        eq_norm = eq_shape * np.trapezoid(f_final, q) / np.trapezoid(eq_shape, q)
-
-        if ax is None:
-            fig, ax = plt.subplots()
-        else:
-            fig = ax.figure
-
-        line_f, = ax.plot(q, f_final, **f_kwargs)
-        line_eq, = ax.plot(q, eq_norm, **eq_kwargs)
-        
-        
-        ax.set_xlabel(r"$q$")
-        ax.set_ylabel(r"$q^2 f(q)$")
-        ax.set_title("Final distribution function")
-        ax.legend(loc="upper right")
-        ax.grid(alpha=0.66)
-        if show:
-            plt.show()
-
-        return fig, ax, {"fBE": line_f, "Equilibrium": line_eq}
+        warnings.warn(
+            "plotFinalPDF is deprecated; use the result of solve_fBE: "
+            "result.plot_final()", DeprecationWarning, stacklevel=2,
+        )
+        return self._last_fbe_result_to_plot().plot_final(
+            ax=ax, show=show, f_kwargs=f_kwargs, eq_kwargs=eq_kwargs)
