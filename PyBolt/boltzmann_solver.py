@@ -2,6 +2,7 @@ import numpy as np
 from .cosmology import s_ent, LOG10_T_TABLE_MIN
 from .background import StandardCosmology
 from .processes import Process
+from .species import Species
 from .results import FBEResult, NBEResult, SolverInfo, q2_f_eq
 from scipy.integrate import solve_ivp
 import time
@@ -17,6 +18,10 @@ P_TYPES = {"b": "boson", "f": "fermion", "m": "Maxwell-Boltzmann"}
 # Defaults for solve_nBE. atol sits far below any abundance of interest: freeze-in
 # yields for weak couplings reach 1e-10 and less, which atol = 1e-8 swamped.
 NBE_SOLVER_OPTIONS = {"method": "Radau", "rtol": 1e-6, "atol": 1e-30}
+
+# A process whose kinematics treat X as massless is accepted, but solve_fBE and
+# solve_nBE warn once mass/T exceeds this at the end of the run.
+MASSLESS_X_TOLERANCE = 0.1
 
 
 def _check_x_grid(x: np.array) -> np.array:
@@ -119,6 +124,7 @@ class Model:
         self._mDM = mDM
         self._g = g_dof
         self._p_type = p_type
+        self._species = Species(mDM, g_dof, p_type)
         self._bg = StandardCosmology() if background is None else background
 
         self._x = x
@@ -168,6 +174,12 @@ class Model:
 
         return self._bg
 
+    @property
+    def species(self) -> Species:
+        """The species X this model evolves (mass mDM, g_dof dof, statistics p_type)."""
+
+        return self._species
+
     def changeGrid(self, x_new: np.array, q_new: np.array) -> None:
         """ Changes the x and q grid for the model """
 
@@ -205,6 +217,7 @@ class Model:
                 "and number_rate(T, Y) instead".format(cls.__name__, " and ".join(legacy)),
                 DeprecationWarning, stacklevel=2,
             )
+        process.bind_species(self._species)
         self._processes.append(process)
 
     def add_collision(self, func) -> None:
@@ -267,6 +280,22 @@ class Model:
                 stacklevel=3,
             )
 
+    def _warn_massless_only(self, x: np.array) -> None:
+        """Warn for each registered process whose kinematics treat X as massless when
+        the mass is not negligible at the end of the run."""
+
+        ratio = self._species.mass / (self._m / np.max(x))
+        if ratio <= MASSLESS_X_TOLERANCE:
+            return
+        for process in self._processes:
+            if not type(process).massive_X_supported:
+                warnings.warn(
+                    "{} treats X as massless, but m_DM/T reaches {:.3g} in this run "
+                    "(above {:g})".format(type(process).__name__, ratio,
+                                          MASSLESS_X_TOLERANCE),
+                    UserWarning, stacklevel=3,
+                )
+
     def _CI(self, x: float, q: np.array, fq: np.array, f_eq: np.array) -> np.array:
         """ C[f]/T summed over every term; fq is the solver's q^2 f, f_eq the physical
         equilibrium distribution """
@@ -319,6 +348,7 @@ class Model:
         fq0 = initial if f0 is not None else q**2 * initial
         solver_options = dict(solver_options or {})
         self._warn_below_dof_table(x)
+        self._warn_massless_only(x)
 
         # Sizes of x and q arrays
         sx = x.size
@@ -427,6 +457,7 @@ class Model:
             )
             self._check_mass_scale(Rate)
         self._warn_below_dof_table(x)
+        self._warn_massless_only(x)
 
         start_time = time.time()
         last_log_time = start_time

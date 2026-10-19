@@ -7,6 +7,7 @@ from scipy.special import kn  # Bessel function
 from scipy.integrate import quad
 from .cosmology import Y_x_eq, nmeq, npheq
 from .constants import e_g
+from .species import Species
 
 # Default number of x nodes in Process.tabulate. Over x in [1e-3, 30] this matches
 # adaptive quadrature to ~1e-7, the accuracy of the quadrature itself.
@@ -32,6 +33,10 @@ class Process(ABC):
     # (new method, legacy method): a subclass must override at least one of each.
     _METHOD_PAIRS = (("collision", "collisionTerm"), ("number_rate", "rate"))
 
+    # Whether this process's kinematics handle a massive X. A Model warns when a
+    # process without it runs with a mass that is not negligible against T.
+    massive_X_supported = False
+
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         for new, legacy in Process._METHOD_PAIRS:
@@ -55,6 +60,37 @@ class Process(ABC):
         self.simplify = simplify
         self._kernel_table = None
         self._kernel_table_q = None
+        self._species = None  # bound by bind_species; None means the massless boson
+
+    @property
+    def species(self) -> Species:
+        """The species X this process produces or destroys. A process that was never
+        bound reports the massless g = 1 boson."""
+
+        return Species() if self._species is None else self._species
+
+    def bind_species(self, species: Species) -> "Process":
+        """Bind the species X. Model.add_process does this with the model's species.
+
+        Re-binding an equal species is a no-op; binding a different one raises
+        ValueError, so a process cannot serve two different X. Returns ``self``.
+        """
+
+        if not isinstance(species, Species):
+            raise TypeError("bind_species takes a Species, got {!r}".format(species))
+        if self._species is not None:
+            if self._species != species:
+                raise ValueError(
+                    "{} is already bound to {}; it cannot also serve {}".format(
+                        type(self).__name__, self._species, species)
+                )
+            return self
+        self._check_species(species)
+        self._species = species
+        return self
+
+    def _check_species(self, species: Species) -> None:
+        """Refuse a species this process cannot describe. No check by default."""
 
     def collision(self, T: float, q: np.array, f: np.array, f_eq: np.array) -> np.array:
         """
