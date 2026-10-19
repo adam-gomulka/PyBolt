@@ -5,7 +5,7 @@ from abc import ABC
 from scipy.interpolate import CubicSpline
 from scipy.special import kn  # Bessel function
 from scipy.integrate import quad
-from .cosmology import nmeq, npheq
+from .cosmology import nmeq, npheq, s_ent
 from .constants import e_g
 from .species import Species
 
@@ -543,3 +543,48 @@ class PrimakoffScatteringMB(Process): # l_i + X -> l_j + gamma_k
             return C_half
         else:
             return (1 - f/f_eq) * C_half
+
+
+class SelfAnnihilationNBE(Process): # X X <-> SM SM
+    """
+    Self-annihilation X X <-> SM SM in the number-density equation, for the freeze-out
+    of a thermal relic X: number_rate = <sigma v>(T) (n_eq^2 - n^2), with n = Y s.
+
+    sigma_v(T) returns <sigma v> [GeV^-2]; s_p_wave builds the usual a + 6 b T/m.
+    n is the density of X, taken to be self-conjugate (Majorana, or a real scalar).
+    For a Dirac X with n counting both X and anti-X, pass <sigma v>/2.
+
+    The process reads only its bound species: bind one, or add the process to a
+    Model whose mDM > 0. It has no bath particle, so m1, g_1 and coupling are unset
+    and the legacy x-based wrappers do not apply. The phase-space term for freeze-out
+    is not implemented yet: collision raises NotImplementedError.
+    """
+
+    massive_X_supported = True
+
+    def __init__(self, sigma_v):
+        super().__init__(m1=float("nan"), g_1=None, coupling=None)
+        self._sigma_v = sigma_v
+
+    def number_rate(self, T, Y):
+        species = self.species
+        if species.mass == 0.0:
+            raise ValueError(
+                "SelfAnnihilationNBE needs a massive species: bind one, or add the "
+                "process to a Model with mDM > 0"
+            )
+        n = Y * float(s_ent(T))
+        return self._sigma_v(T) * (species.n_eq(T) ** 2 - n**2) # [GeV**4]
+
+    def collision(self, T, q, f, f_eq):
+        raise NotImplementedError(
+            "the phase-space term of self-annihilation is not implemented yet; use "
+            "solve_nBE for freeze-out"
+        )
+
+
+def s_p_wave(a: float, b: float, mass: float):
+    """<sigma v>(T) = a + 6 b T / mass [GeV^-2]: the s- plus p-wave expansion, with
+    <v^2> = 6 T / mass."""
+
+    return lambda T: a + 6.0 * b * T / mass

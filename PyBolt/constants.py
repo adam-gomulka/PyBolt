@@ -22,3 +22,6 @@ sToGeV = 1.52e+24 # [GeV**-1]
 S0_TODAY = 2891.2 # [cm**-3]
 # Critical density today divided by h^2
 RHO_CRIT_OVER_H2 = 1.05368e-5 # [GeV cm**-3]
+
+# 1 GeV^-2 (times c) in cm^3/s, for converting quoted <sigma v>
+CM3_PER_S_IN_GEV_MINUS2 = 1.1674e-17 # [cm**3 s**-1 per GeV**-2]
