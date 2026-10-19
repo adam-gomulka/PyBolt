@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy.integrate import quad
-from scipy.special import kn
+from scipy.special import kve
 
 from .constants import Zeta3
 from .cosmology import s_ent
@@ -63,23 +63,32 @@ class Species:
     def n_eq(self, T: float) -> float:
         """Equilibrium number density at temperature T [GeV^3]."""
 
+        return self.n_eq_scaled(T) * np.exp(-self.mass / T)
+
+    def n_eq_scaled(self, T: float) -> float:
+        """n_eq(T) e^{mass/T} [GeV^3]: finite and non-zero however large mass/T is,
+        where n_eq itself underflows to 0 beyond mass/T ~ 700."""
+
         z = self.mass / T
         if z <= MASSLESS_LIMIT:
-            return self.g * _MASSLESS_DENSITY[self.statistics] * T**3 / np.pi**2
+            n = self.g * _MASSLESS_DENSITY[self.statistics] * T**3 / np.pi**2
+            return n * np.exp(z)
         if self.statistics == "m":
-            return self.g * self.mass**2 * T * kn(2, z) / (2 * np.pi**2)
+            return self.g * self.mass**2 * T * kve(2, z) / (2 * np.pi**2)
         if z >= SERIES_THRESHOLD:
+            # kn(2, k z) e^{z} = kve(2, k z) e^{-(k - 1) z}.
             sign = 1.0 if self.statistics == "b" else -1.0
             total = 0.0
             for k in range(1, MAX_SERIES_TERMS + 1):
-                term = sign ** (k + 1) * kn(2, k * z) / k
+                term = sign ** (k + 1) * kve(2, k * z) * np.exp(-(k - 1) * z) / k
                 total += term
-                if abs(term) < 1e-16 * abs(total):
+                if total == 0.0 or abs(term) < 1e-16 * abs(total):
                     break
             return self.g * self.mass**2 * T * total / (2 * np.pi**2)
+        # z < 1 here, so the factor e^{z} cannot overflow.
         integral = quad(lambda q: q * q * float(self.f_eq(T, q)), 0.0, np.inf,
                         epsabs=0.0, epsrel=1e-12, limit=200)[0]
-        return self.g * T**3 * integral / (2 * np.pi**2)
+        return self.g * T**3 * integral * np.exp(z) / (2 * np.pi**2)
 
     def Y_eq(self, T: float) -> float:
         """Equilibrium comoving abundance n_eq/s at temperature T [1]."""

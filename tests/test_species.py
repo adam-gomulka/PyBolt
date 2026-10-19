@@ -87,3 +87,22 @@ def test_species_compare_by_value_and_hash():
     assert Species(1.0, 2.0, "f") == Species(1.0, 2.0, "f")
     assert Species(1.0, 2.0, "f") != Species(1.0, 2.0, "b")
     assert len({Species(1.0, 2.0, "f"), Species(1.0, 2.0, "f")}) == 1
+
+
+@pytest.mark.parametrize("z", [0.5, 3.0, 30.0])
+@pytest.mark.parametrize("statistics", STATISTICS)
+def test_n_eq_scaled_is_n_eq_times_the_boltzmann_factor(statistics, z):
+    species = Species(z, 2.0, statistics)
+    assert species.n_eq_scaled(1.0) * np.exp(-z) == pytest.approx(species.n_eq(1.0),
+                                                                  rel=1e-12)
+
+
+@pytest.mark.parametrize("statistics", STATISTICS)
+def test_n_eq_scaled_does_not_underflow(statistics):
+    """At m/T = 1000, n_eq itself underflows to 0; n_eq e^{m/T} stays at the
+    non-relativistic g (mT/2pi)^{3/2} (1 + 15/(8 m/T))."""
+    z = 1000.0
+    scaled = Species(z, 2.0, statistics).n_eq_scaled(1.0)
+    assert np.isfinite(scaled) and scaled > 0.0
+    assert scaled == pytest.approx(2.0 * (z / (2 * np.pi)) ** 1.5 * (1 + 15 / (8 * z)),
+                                   rel=2e-3)

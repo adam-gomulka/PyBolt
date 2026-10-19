@@ -3,7 +3,7 @@ import warnings
 import numpy as np
 from abc import ABC
 from scipy.interpolate import CubicSpline
-from scipy.special import kn  # Bessel function
+from scipy.special import kn, kve  # Bessel functions
 from scipy.integrate import quad
 from .cosmology import nmeq, npheq, s_ent
 from .constants import e_g
@@ -343,15 +343,17 @@ class DecayToX(Process): # 1 -> 2 + X
 
     def number_rate(self, T, Y):
         x = self._m1 / T
+        z = self.species.mass / T
 
-        return (
-            8
-            * self._width()
-            * self._m1**3
-            * (kn(1, x) / x)
-            * (1 - Y / self.species.Y_eq(T))
-            / (2 * np.pi) ** 2
-        )
+        # production * (1 - Y/Y_eq), with the Boltzmann factors written out so that
+        # neither underflows: K1(x) = kve(1, x) e^{-x}, and Y/Y_eq =
+        # Y s e^{z} / n_eq_scaled. The inverse decays per X go like e^{-(x - z)},
+        # which stays finite where Y_eq (~ e^{-z}) underflows to 0.
+        common = 8 * self._width() * self._m1**3 * kve(1, x) / x / (2 * np.pi) ** 2
+        production = common * np.exp(-x)
+        inverse = (common * Y * float(s_ent(T)) / self.species.n_eq_scaled(T)
+                   * np.exp(-(x - z)))
+        return production - inverse
 
     def _statistics_factor(self, E_X):
         """S = (e^{E_X} -+ 1)/(e^{E_X} - 1) for the bound species' statistics."""

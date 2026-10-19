@@ -142,3 +142,35 @@ def test_massive_X_number_and_phase_space_yields_agree():
                                               "uband": 2}).density()[-1]
     Y_nbe = model().solve_nBE(x).Y[-1]
     assert Y_fbe == pytest.approx(Y_nbe, rel=0.2)
+
+
+@pytest.mark.parametrize("z", [300.0, 600.0])
+def test_the_massive_rate_is_linear_in_Y_deep_in_the_non_relativistic_regime(z):
+    """At m_X/T = 600, Y_eq has not underflowed yet; the scaled form must give
+    the same rate as 1 - Y/Y_eq. (At z = 600 the production factor e^{-m1/T}
+    itself underflows, so z = 300 is where both sides are non-zero.)"""
+    process = DecayToX(M_TAU, 2.0, COUPLING, M_MU, MSQ).bind_species(Species(1.0))
+    T = 1.0 / z
+    Y_eq = process.species.Y_eq(T)
+    assert Y_eq > 0.0
+    assert process.number_rate(T, 0.5 * Y_eq) == pytest.approx(
+        0.5 * process.number_rate(T, 0.0), rel=1e-10)
+
+
+def test_the_massive_rate_stays_finite_once_Y_eq_underflows():
+    """At m_X/T = 1000, n_eq underflows to 0; the inverse decays, which per X go
+    like e^{-(m1 - m_X)/T}, must stay finite rather than give -inf * 0 = NaN."""
+    process = DecayToX(M_TAU, 2.0, COUPLING, M_MU, MSQ).bind_species(Species(1.0))
+    T = 1.0 / 1000.0
+    assert process.species.n_eq(T) == 0.0
+    assert np.isfinite(process.number_rate(T, 1e-20))
+
+
+def test_a_massive_X_nbe_stays_finite_far_into_the_non_relativistic_regime():
+    """T_end = 1.2 MeV stays above the dof table; m_X/T_end ~ 833 underflowed
+    Y_eq in the old 1 - Y/Y_eq form."""
+    x = np.linspace(0.1, M_TAU / 1.2e-3, 400)
+    model = bz.Model(M_TAU, 1.0, 1.0, "b", x=x, q=np.linspace(0.1, 20.0, 10))
+    model.add_process(DecayToX(M_TAU, 2.0, 1e-8, M_MU, 1.0))
+    result = model.solve_nBE(x)
+    assert np.all(np.isfinite(result.Y))
