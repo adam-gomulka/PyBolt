@@ -73,7 +73,11 @@ def _omega_h2(species, Y_end: float) -> float:
     """Omega h^2 of a species with final comoving density Y_end. Assumes Y is
     conserved after the run ends and X is non-relativistic today."""
 
-    if species is None or species.mass == 0.0:
+    if species is None:
+        raise ValueError(
+            "the result carries no species; Omega h^2 needs one (solve_nBE fills it in)"
+        )
+    if species.mass == 0.0:
         raise ValueError(
             "Omega h^2 needs a massive species; a massless one is dark radiation "
             "(compute Delta N_eff instead)"

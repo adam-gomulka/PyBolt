@@ -103,6 +103,65 @@ GOLDEN_F_FINAL = np.array([
 ])
 
 
+# The same model with a massless species (MDM = 0), recorded from the pre-branch
+# solver at commit 0b6e0fc, before species existed; see
+# test_a_massless_species_reproduces_the_pre_branch_solver.
+GOLDEN_F_FINAL_MASSLESS = np.array([
+    0.009492956300393544,
+    0.20357785856751964,
+    0.4111106509264355,
+    0.5211470202755089,
+    0.5374963961562637,
+    0.493131407749703,
+    0.4195153872104366,
+    0.3385300068215564,
+    0.2627251936485208,
+    0.19786735925541515,
+    0.14551612203201755,
+    0.10496636272211722,
+    0.07451271243223201,
+    0.05218551719256164,
+    0.03612984898795604,
+    0.02476627447425315,
+    0.01683003087817952,
+    0.011349871699406678,
+    0.007602460462054186,
+    0.005061621156101268,
+    0.003351694165471726,
+    0.002208547269842634,
+    0.0014488161534398363,
+    0.000946574501782667,
+    0.0006161412971611607,
+    0.00039968768362248525,
+    0.0002584590727027724,
+    0.00016664642847155357,
+    0.00010715881464888004,
+    6.873272950961624e-05,
+])
+GOLDEN_Y_MASSLESS = np.array([
+    3.0819820758408014e-19,
+    0.0017603387856702385,
+    0.0028874396627901985,
+    0.003597780565741924,
+    0.004096271916993257,
+    0.004495420442462538,
+    0.004867773465491604,
+    0.005286168197352498,
+    0.005786035644876055,
+    0.006386240381160658,
+    0.007109926449809103,
+    0.007988680126706877,
+    0.009052821857312014,
+    0.010179551492316741,
+    0.011147520826390147,
+    0.011902273687160193,
+    0.01245863577224914,
+    0.01285597969277759,
+    0.013143947747450363,
+    0.013372161179939853,
+])
+
+
 def make_model(background=None, m=M, x=X, q=Q):
     kwargs = {} if background is None else {"background": background}
     model = bz.Model(m, MDM, G_DOF, "m", **kwargs)
@@ -158,6 +217,22 @@ def test_solve_fBE_reproduces_the_pre_refactor_comoving_density():
 
     np.testing.assert_allclose(result.density(), GOLDEN_Y, rtol=1e-6, atol=1e-20)
 
+
+def test_a_massless_species_reproduces_the_pre_branch_solver():
+    """GOLDEN_F_FINAL_MASSLESS and GOLDEN_Y_MASSLESS come from commit 0b6e0fc, the
+    solver before species existed, run on this module's model, collision lambda,
+    solver options, X and Q but with MDM = 0. For a massless X the species'
+    equilibrium is the old massless one, so the new solver must give the same
+    numbers (it reproduced them bit for bit when they were recorded)."""
+
+    model = bz.Model(M, 0.0, G_DOF, "m")
+    model.changeGrid(X, Q)
+    model.addCollisionTerm(lambda x_, q_, f_, feq_: A_COLL * (feq_ - f_))
+    result = model.solve_fBE(solver_options=SOLVER_OPTIONS)
+
+    np.testing.assert_allclose(result.q2f[-1, :], GOLDEN_F_FINAL_MASSLESS, rtol=1e-6)
+    np.testing.assert_allclose(result.density(), GOLDEN_Y_MASSLESS, rtol=1e-6,
+                               atol=1e-20)
 
 def test_solve_nBE_holds_Y_fixed_when_nothing_is_produced():
     """Entropy is conserved on the standard background, so the new dilution term

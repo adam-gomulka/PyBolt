@@ -67,7 +67,9 @@ class Process(ABC):
         """The species X this process produces or destroys. A process that was never
         bound reports the massless g = 1 boson."""
 
-        return Species() if self._species is None else self._species
+        # getattr: a subclass whose __init__ skips Process.__init__ has no _species.
+        species = getattr(self, "_species", None)
+        return Species() if species is None else species
 
     def bind_species(self, species: Species) -> "Process":
         """Bind the species X. Model.add_process does this with the model's species.
@@ -78,11 +80,12 @@ class Process(ABC):
 
         if not isinstance(species, Species):
             raise TypeError("bind_species takes a Species, got {!r}".format(species))
-        if self._species is not None:
-            if self._species != species:
+        bound = getattr(self, "_species", None)
+        if bound is not None:
+            if bound != species:
                 raise ValueError(
                     "{} is already bound to {}; it cannot also serve {}".format(
-                        type(self).__name__, self._species, species)
+                        type(self).__name__, bound, species)
                 )
             return self
         self._check_species(species)
@@ -558,8 +561,9 @@ class SelfAnnihilationNBE(Process): # X X <-> SM SM
 
     The process reads only its bound species: bind one, or add the process to a
     Model whose mDM > 0. It has no bath particle, so m1, g_1 and coupling are unset
-    and the legacy x-based wrappers do not apply. The phase-space term for freeze-out
-    is not implemented yet: collision raises NotImplementedError.
+    and the legacy x-based rate and collisionTerm raise NotImplementedError. The
+    phase-space term for freeze-out is not implemented yet: collision raises
+    NotImplementedError.
     """
 
     massive_X_supported = True
@@ -569,6 +573,8 @@ class SelfAnnihilationNBE(Process): # X X <-> SM SM
         self._sigma_v = sigma_v
 
     def number_rate(self, T, Y):
+        """<sigma v>(T) (n_eq^2 - n^2) [GeV**4]; T is a scalar bath temperature."""
+
         species = self.species
         if species.mass == 0.0:
             raise ValueError(
@@ -582,6 +588,18 @@ class SelfAnnihilationNBE(Process): # X X <-> SM SM
         raise NotImplementedError(
             "the phase-space term of self-annihilation is not implemented yet; use "
             "solve_nBE for freeze-out"
+        )
+
+    def rate(self, x, Y):
+        # The legacy wrapper would read T = m1/x with m1 = nan and return NaN.
+        raise NotImplementedError(
+            "SelfAnnihilationNBE has no m1 to turn x into T; use number_rate(T, Y)"
+        )
+
+    def collisionTerm(self, x, q, f, feq):
+        raise NotImplementedError(
+            "SelfAnnihilationNBE has no m1 to turn x into T, and its phase-space term "
+            "is not implemented yet; use solve_nBE for freeze-out"
         )
 
 

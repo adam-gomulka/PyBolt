@@ -5,7 +5,7 @@ import pytest
 
 from PyBolt import boltzmann_solver as bz
 from PyBolt.background import StandardCosmology
-from PyBolt.processes import DecayToX, LeptonAnnihilationToAxionMB
+from PyBolt.processes import DecayToX, LeptonAnnihilationToAxionMB, PrimakoffScatteringMB
 from PyBolt.results import q2_f_eq
 from PyBolt.species import Species
 
@@ -59,7 +59,8 @@ def decay():
     return DecayToX(M_MU, 2.0, 1e-7, M_E, M_MU**4 * (1 - mu**2) ** 2 / 4)
 
 
-@pytest.mark.parametrize("make", [decay, lambda: LeptonAnnihilationToAxionMB(M_MU, 2.0, 1e-7)])
+@pytest.mark.parametrize("make", [decay, lambda: LeptonAnnihilationToAxionMB(M_MU, 2.0, 1e-7),
+                                  lambda: PrimakoffScatteringMB(M_MU, 2.0, 1e-7)])
 def test_built_in_rates_vanish_at_the_bound_species_equilibrium(make):
     """g = 2: the old massless g = 1 Y_x_eq would leave the rate at minus its
     production value."""

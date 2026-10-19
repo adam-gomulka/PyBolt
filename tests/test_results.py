@@ -387,7 +387,7 @@ def test_omega_h2_of_an_nbe_result():
 
 
 def test_omega_h2_of_an_nbe_result_needs_its_species():
-    with pytest.raises(ValueError, match="massless"):
+    with pytest.raises(ValueError, match="no species"):
         nbe_result().omega_h2()
 
 

@@ -67,9 +67,9 @@ def test_production_matches_the_direct_energy_integral(mu_X, statistics):
             expected = prefactor(x, q) * gain_direct(x, q, mu, mu_X)
             if expected < 1e-280:
                 continue
-            # 1e-7, not tighter: the reference's textbook limits cancel as mu_X -> 0,
-            # and quad itself is good to a few 1e-9 here.
-            assert value == pytest.approx(expected, rel=1e-7), (x, q)
+            # The capped reference agrees to ~5e-12 (worst case statistics "f",
+            # mu_X = 0.01, x = 20, q = 10); 1e-9 leaves margin for quad and libm.
+            assert value == pytest.approx(expected, rel=1e-9), (x, q)
 
 
 @pytest.mark.parametrize("statistics", ["b", "f", "m"])
@@ -114,6 +114,9 @@ def test_a_kinematically_closed_decay_is_refused():
 
 
 def test_the_kinematic_threshold_itself_is_closed():
+    # m2 + m_X must not round below m1, or this would bind a barely open decay
+    # rather than probe the threshold itself.
+    assert M_E + (M_MU - M_E) >= M_MU
     with pytest.raises(ValueError, match="closed"):
         DecayToX(M_MU, 2.0, COUPLING, M_E, MSQ).bind_species(Species(M_MU - M_E))
 

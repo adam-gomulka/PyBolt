@@ -43,6 +43,30 @@ def test_the_phase_space_term_is_not_implemented():
         process.collision(1.0, q, np.zeros_like(q), np.zeros_like(q))
 
 
+def test_the_legacy_x_based_wrappers_are_refused():
+    """The process has no m1 to turn x into T; rate(x, Y) used to give NaN."""
+    process = SelfAnnihilationNBE(s_p_wave(SIGMA_V, 0.0, MASS)).bind_species(
+        Species(MASS, G, "f"))
+    q = np.linspace(0.1, 10.0, 5)
+    with pytest.raises(NotImplementedError, match="number_rate"):
+        process.rate(10.0, 0.0)
+    with pytest.raises(NotImplementedError, match="solve_nBE"):
+        process.collisionTerm(10.0, q, np.zeros_like(q), np.zeros_like(q))
+
+
+def test_a_p_wave_rate_grows_linearly_with_T():
+    """With a = 0, <sigma v> = 6 b T / m, so number_rate(T, 0) = <sigma v> n_eq^2 is
+    T n_eq(T)^2 times the same constant at every T."""
+    sigma_v = s_p_wave(0.0, SIGMA_V, MASS)
+    process = SelfAnnihilationNBE(sigma_v).bind_species(Species(MASS, G, "f"))
+    temperatures = (MASS / 10.0, MASS / 20.0)
+    for T in temperatures:
+        assert process.number_rate(T, 0.0) / (
+            sigma_v(T) * process.species.n_eq(T) ** 2) == pytest.approx(1.0, rel=1e-12)
+    T1, T2 = temperatures
+    assert sigma_v(T1) / T1 == pytest.approx(sigma_v(T2) / T2, rel=1e-12)
+
+
 def freeze_out():
     model = bz.Model(MASS, MASS, G, "f")
     model.add_process(SelfAnnihilationNBE(s_p_wave(SIGMA_V, 0.0, MASS)))
@@ -67,4 +91,4 @@ def test_the_relic_density_matches_the_semi_analytic_estimate():
         x_f = np.log(0.038 * G * MPL * MASS * SIGMA_V / np.sqrt(g_rho(MASS / x_f) * x_f))
     estimate = 1.07e9 * x_f / (np.sqrt(g_rho(MASS / x_f)) * MPL * SIGMA_V)
 
-    assert result.omega_h2() == pytest.approx(estimate, rel=0.1)
+    assert result.omega_h2() == pytest.approx(estimate, rel=0.03)

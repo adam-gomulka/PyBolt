@@ -127,3 +127,25 @@ def test_a_process_that_supports_a_massive_X_never_warns():
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
         model.solve_nBE(X)
+
+
+class NoSuperInit(Process):
+    """A toy process whose __init__ skips Process.__init__, as some user code does."""
+
+    def __init__(self, rate):
+        self._rate = rate
+
+    def collision(self, T, q, f, f_eq):
+        return np.zeros_like(q)
+
+    def number_rate(self, T, Y):
+        return self._rate * (1.0 - Y)
+
+
+def test_a_process_that_skips_the_base_init_can_still_be_bound():
+    process = NoSuperInit(0.0)
+    assert process.species == Species()
+    model = bz.Model(M_MU, 0.0, 2.0, "f", x=X, q=Q)
+    model.add_process(process)
+    assert process.species == model.species
+    np.testing.assert_array_equal(model.solve_nBE(X).Y, 0.0)
