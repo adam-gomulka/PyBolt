@@ -53,7 +53,8 @@ class Species:
         q = np.asarray(q, dtype=float)
         E = np.sqrt(q**2 + (self.mass / T) ** 2)
         if self.statistics == "b":
-            return 1.0 / np.expm1(E)
+            # 1/(e^E - 1) without overflowing at large E.
+            return np.exp(-E) / -np.expm1(-E)
         if self.statistics == "f":
             # 1/(e^E + 1) without overflowing at large E.
             return np.exp(-E) / (1.0 + np.exp(-E))

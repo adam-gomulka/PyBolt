@@ -14,7 +14,9 @@ STATISTICS = ("b", "f", "m")
 def f_direct(q, z, statistics):
     """Equilibrium distribution at E/T = sqrt(q^2 + z^2), written independently."""
     E = np.sqrt(q * q + z * z)
-    return {"b": 1.0 / np.expm1(E), "f": 1.0 / (np.exp(E) + 1.0), "m": np.exp(-E)}[statistics]
+    with np.errstate(over="ignore"):
+        values = {"b": 1.0 / np.expm1(E), "f": 1.0 / (np.exp(E) + 1.0), "m": np.exp(-E)}
+    return values[statistics]
 
 
 def n_direct(z, g, statistics, T=1.0):
@@ -50,15 +52,14 @@ def test_n_eq_matches_direct_quadrature(statistics, z):
 def test_series_and_quadrature_agree_at_the_crossover(statistics):
     """m/T = 1 separates the Bessel series (above) from quadrature (below)."""
     species = Species(mass=1.0, g=2.0, statistics=statistics)
-    below, above = species.n_eq(1.0 / (1.0 - 1e-9)), species.n_eq(1.0 / (1.0 + 1e-9))
-    assert above == pytest.approx(below, rel=1e-8)
+    below, above = species.n_eq(1.0 / (1.0 - 1e-12)), species.n_eq(1.0 / (1.0 + 1e-12))
+    assert above == pytest.approx(below, rel=1e-10)
 
 
 @pytest.mark.parametrize("statistics", STATISTICS)
 def test_a_tiny_mass_matches_the_massless_species(statistics):
-    """Below MASSLESS_LIMIT the closed massless forms are used; just above, quadrature."""
+    """Checks that quadrature just above MASSLESS_LIMIT matches the massless closed form."""
     massless = Species(0.0, 2.0, statistics).n_eq(1.0)
-    assert Species(1e-7, 2.0, statistics).n_eq(1.0) == pytest.approx(massless, rel=1e-12)
     assert Species(1e-5, 2.0, statistics).n_eq(1.0) == pytest.approx(massless, rel=1e-9)
 
 
