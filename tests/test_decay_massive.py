@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 from scipy.integrate import quad
+from scipy.special import expit
 
 from PyBolt import boltzmann_solver as bz
 from PyBolt.processes import DecayToX, kallen
@@ -25,7 +26,7 @@ def tau_decay(mu_X=None, statistics="b"):
 
 
 def f_FD(E):
-    return 1.0 / (np.exp(E) + 1.0)
+    return expit(-E)
 
 
 def gain_direct(x, q, mu, mu_X):
@@ -39,7 +40,11 @@ def gain_direct(x, q, mu, mu_X):
         root = np.sqrt(Delta**2 - 4 * mu_X**2)
         lo = (Delta * E_X - q * root) / (2 * mu_X**2)
         hi = (Delta * E_X + q * root) / (2 * mu_X**2)
-    return quad(lambda E: f_FD(E) * (1 - f_FD(E - E_X)), lo, hi,
+    # The integrand lives within O(1) of lo and is below e^-800 beyond lo + 800, so
+    # capping the (huge, for small mu_X) upper limit leaves the result unchanged.
+    hi = min(hi, lo + 800.0)
+    points = [p for p in (lo + 1.0, lo + 10.0) if p < hi]
+    return quad(lambda E: f_FD(E) * (1 - f_FD(E - E_X)), lo, hi, points=points,
                 epsabs=0.0, epsrel=1e-12, limit=200)[0]
 
 
@@ -106,6 +111,19 @@ def test_the_width_follows_the_kallen_function():
 def test_a_kinematically_closed_decay_is_refused():
     with pytest.raises(ValueError, match="closed"):
         DecayToX(M_MU, 2.0, COUPLING, M_E, MSQ).bind_species(Species(0.2))
+
+
+def test_the_kinematic_threshold_itself_is_closed():
+    with pytest.raises(ValueError, match="closed"):
+        DecayToX(M_MU, 2.0, COUPLING, M_E, MSQ).bind_species(Species(M_MU - M_E))
+
+
+def test_the_massive_rate_vanishes_at_equilibrium_and_scales_with_the_width():
+    p = tau_decay(0.3)
+    T = M_TAU / 3
+    assert abs(p.number_rate(T, p.species.Y_eq(T))) < 1e-12 * p.number_rate(T, 0.0)
+    assert p.number_rate(T, 0.0) / tau_decay().number_rate(T, 0.0) == pytest.approx(
+        p._width() / tau_decay()._width(), rel=1e-12)
 
 
 def test_massive_X_number_and_phase_space_yields_agree():
