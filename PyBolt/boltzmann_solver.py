@@ -190,10 +190,18 @@ class Model:
         self._q = q_new
         self._fbe_result = None
 
-    def equilibriumFunction(self, q: np.array) -> np.array:
-        """ q^2 f_eq(q) for the DM spin type (massless), for a given vector of q values """
+    def equilibriumFunction(self, q: np.array, T: float = None) -> np.array:
+        """ q^2 f_eq(q) of the model's species at bath temperature T [GeV]. T may be
+        omitted only for a massless species, whose f_eq does not depend on it. """
 
-        return q2_f_eq(q, self._p_type)
+        if T is None:
+            if self._species.mass > 0.0:
+                raise ValueError(
+                    "the equilibrium of a massive species depends on the temperature; "
+                    "call equilibriumFunction(q, T)"
+                )
+            return q2_f_eq(q, self._p_type)
+        return q**2 * self._species.f_eq(T, q)
 
     def add_process(self, process) -> None:
         """Add a Process to both equations: its collision() to solve_fBE and its
@@ -357,13 +365,13 @@ class Model:
         # Step size in q
         dq = q[-1] - q[-2]
 
-        # Physical equilibrium distribution; the solver variable itself is q^2 f.
-        f_eq = self.equilibriumFunction(q) / q**2
-
         def fBE_RHS(x: float, fq: np.array) -> np.array:
             """ The right-hand side of the full Boltzmann equation df/dx = RHS """
 
             eq = np.sqrt((self._mDM * x / self._m) ** 2 + q**2)
+            # Physical equilibrium of the species at this T; the solver variable itself
+            # is q^2 f.
+            f_eq = self._species.f_eq(self._m / x, q)
 
             coeff = float(self._bg.redshift_coeff(self._m / x))
 

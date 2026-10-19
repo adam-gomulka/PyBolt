@@ -5,7 +5,7 @@ from abc import ABC
 from scipy.interpolate import CubicSpline
 from scipy.special import kn  # Bessel function
 from scipy.integrate import quad
-from .cosmology import Y_x_eq, nmeq, npheq
+from .cosmology import nmeq, npheq
 from .constants import e_g
 from .species import Species
 
@@ -305,7 +305,7 @@ class DecayToX(Process): # 1 -> 2 decay where X is massless
             * self._Gamma
             * self._m1**3
             * (kn(1, x) / x)
-            * (1 - Y / Y_x_eq(T))
+            * (1 - Y / self.species.Y_eq(T))
             / (2 * np.pi) ** 2
         )
 
@@ -380,7 +380,7 @@ class LeptonAnnihilationToAxionMB(Process): # l_i + l_j -> X + gamma_k
     def number_rate(self, T, Y):
         x = self._m1 / T
 
-        return nmeq(x, self._g_1, self._m1)**2*self.sigmaV_ann(x)*(1 - Y/Y_x_eq(T)) # [GeV**4]
+        return nmeq(x, self._g_1, self._m1)**2*self.sigmaV_ann(x)*(1 - Y/self.species.Y_eq(T)) # [GeV**4]
         
 
     def _lower_limit(self, x, q):
@@ -454,7 +454,7 @@ class PrimakoffScatteringMB(Process): # l_i + X -> l_j + gamma_k
     def number_rate(self, T, Y):
         x = self._m1 / T
 
-        return 2*nmeq(x, self._g_1, self._m1)*npheq(T)*self.sigmaV_prim(x)*(1 - Y/Y_x_eq(T)) # [GeV**4]
+        return 2*nmeq(x, self._g_1, self._m1)*npheq(T)*self.sigmaV_prim(x)*(1 - Y/self.species.Y_eq(T)) # [GeV**4]
         
 
     def _lower_limit(self, x, q):

@@ -116,7 +116,7 @@ def test_add_collision_takes_the_physical_distribution():
 
     # LSODA may evaluate slightly past the end of the interval, hence the margin.
     assert 0.9 * M_MU / X[-1] <= seen["T"] <= M_MU / X[0]
-    np.testing.assert_allclose(seen["f_eq"], 1.0 / np.expm1(Q), rtol=1e-14)
+    np.testing.assert_allclose(seen["f_eq"], m.species.f_eq(seen["T"], Q), rtol=1e-14)
 
 
 def test_add_collision_term_is_deprecated():
