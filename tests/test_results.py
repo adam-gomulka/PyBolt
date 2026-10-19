@@ -199,6 +199,8 @@ A_COLL = 1e-18
 class Nothing(bz.Process):
     """A process that produces nothing, for solves that should leave Y alone."""
 
+    massive_X_supported = True  # no kinematics, so no massless-X assumption to warn about
+
     def __init__(self):
         super().__init__(1.0, 1.0, 0.0)
 

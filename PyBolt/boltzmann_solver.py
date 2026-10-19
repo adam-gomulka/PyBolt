@@ -443,6 +443,7 @@ class Model:
                     "solve_nBE has nothing to integrate: add_process first"
                 )
             processes = tuple(self._processes)
+            self._warn_massless_only(x)
             m = self._m
 
             def Rate(x_, Y_):
@@ -457,7 +458,6 @@ class Model:
             )
             self._check_mass_scale(Rate)
         self._warn_below_dof_table(x)
-        self._warn_massless_only(x)
 
         start_time = time.time()
         last_log_time = start_time

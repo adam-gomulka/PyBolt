@@ -75,8 +75,32 @@ def model_with(mass, process):
 
 def test_a_massless_only_process_warns_when_the_mass_matters():
     model = model_with(0.5 * T_END, LeptonAnnihilationToAxionMB(M_MU, 2.0, 1e-7))
-    with pytest.warns(UserWarning, match="LeptonAnnihilationToAxionMB"):
+    with pytest.warns(UserWarning, match=r"LeptonAnnihilationToAxionMB.*0\.5"):
         model.solve_nBE(X)
+
+
+class MasslessToy(Process):
+    """A toy process that treats X as massless and does nothing, cheap to solve."""
+
+    def collision(self, T, q, f, f_eq):
+        return np.zeros_like(q)
+
+    def number_rate(self, T, Y):
+        return 0.0 * Y
+
+
+def test_a_massless_only_process_warns_on_solve_fBE():
+    model = model_with(0.5 * T_END, MasslessToy(M_MU, 2.0, 1e-7))
+    with pytest.warns(UserWarning, match="MasslessToy"):
+        model.solve_fBE(solver_options={"method": "LSODA"})
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_the_deprecated_rate_path_does_not_warn_about_unused_processes():
+    model = model_with(0.5 * T_END, LeptonAnnihilationToAxionMB(M_MU, 2.0, 1e-7))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        model.solve_nBE(X, lambda x_, Y_: 0.0 * Y_, 0.0)
 
 
 def test_a_massless_only_process_is_silent_for_a_negligible_mass():
