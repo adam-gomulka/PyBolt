@@ -46,7 +46,9 @@ def test_fbe_result_exposes_physical_f_and_temperature():
     r = fbe_result(m=2.0)
     np.testing.assert_allclose(r.f * Q**2, r.q2f, rtol=1e-15)
     np.testing.assert_array_equal(r.T, 2.0 / X)
-    np.testing.assert_allclose(r.f_eq, 1.0 / (np.exp(Q) - 1.0), rtol=1e-15)
+    np.testing.assert_allclose(r.f_eq,
+                               np.broadcast_to(1.0 / (np.exp(Q) - 1.0), (X.size, Q.size)),
+                               rtol=1e-15)
 
 
 def test_fbe_result_cannot_be_changed():
@@ -334,3 +336,72 @@ def test_the_plot_aliases_need_a_solve_first():
         model.plotFinalPDF(show=False)
     with pytest.warns(DeprecationWarning), pytest.raises(RuntimeError, match="solve_fBE"):
         model.plot2D()
+
+# -- species, relic density and mean momentum ---------------------------------
+
+from scipy.special import zeta
+
+from PyBolt.constants import RHO_CRIT_OVER_H2, S0_TODAY
+from PyBolt.species import Species
+
+
+def massive_fbe_result(mDM, q=Q, q2f=None):
+    if q2f is None:
+        q2f = np.outer(np.ones(X.size), 0.3 * q**2 * np.exp(-0.7 * q))
+    return FBEResult(x=X, q=q, q2f=q2f, m=1.0, mDM=mDM, g_dof=2.0, p_type="f",
+                     background=StandardCosmology(), info=INFO)
+
+
+def test_the_fbe_result_species_comes_from_its_fields():
+    assert massive_fbe_result(0.4).species == Species(0.4, 2.0, "f")
+
+
+def test_f_eq_is_the_species_equilibrium_at_each_temperature():
+    r = massive_fbe_result(1.0)
+    assert r.f_eq.shape == (X.size, Q.size)
+    for row, T in zip(r.f_eq, r.T):
+        np.testing.assert_allclose(row, Species(1.0, 2.0, "f").f_eq(T, Q), rtol=1e-15)
+
+
+def test_the_density_coefficient_of_omega_h2():
+    assert S0_TODAY / RHO_CRIT_OVER_H2 == pytest.approx(2.7439e8, rel=1e-4)
+
+
+def test_omega_h2_of_an_fbe_result():
+    r = massive_fbe_result(2.0)
+    expected = 2.0 * r.density()[-1] * S0_TODAY / RHO_CRIT_OVER_H2
+    assert r.omega_h2() == pytest.approx(expected, rel=1e-14)
+
+
+def test_omega_h2_of_a_massless_species_is_refused():
+    with pytest.raises(ValueError, match="massless"):
+        massive_fbe_result(0.0).omega_h2()
+
+
+def test_omega_h2_of_an_nbe_result():
+    r = NBEResult(x=X, Y=np.array([1e-3, 1e-4, 1e-5]), Y0=1e-3, m=2.0,
+                  background=StandardCosmology(), info=INFO,
+                  species=Species(5.0, 2.0, "f"))
+    assert r.omega_h2() == pytest.approx(5.0 * 1e-5 * S0_TODAY / RHO_CRIT_OVER_H2,
+                                         rel=1e-14)
+
+
+def test_omega_h2_of_an_nbe_result_needs_its_species():
+    with pytest.raises(ValueError, match="massless"):
+        nbe_result().omega_h2()
+
+
+def test_mean_q_of_a_thermal_boson():
+    """<q> = pi^4 / (30 zeta(3)), about 2.701, for a massless Bose-Einstein spectrum."""
+    q = np.linspace(1e-4, 60.0, 20000)
+    q2f = np.outer(np.ones(X.size), q**2 / np.expm1(q))
+    r = massive_fbe_result(0.0, q=q, q2f=q2f)
+    np.testing.assert_allclose(r.mean_q(), np.pi**4 / (30 * zeta(3)), rtol=1e-3)
+
+
+def test_solve_nbe_puts_the_model_species_on_its_result():
+    from PyBolt.processes import DecayToX
+
+    model = bz.Model(0.10565, 0.01, 1.0, "b")
+    model.add_process(DecayToX(0.10565, 2.0, 1e-7, 0.000511, 1e-4))
+    assert model.solve_nBE(np.linspace(0.1, 5.0, 10)).species == model.species

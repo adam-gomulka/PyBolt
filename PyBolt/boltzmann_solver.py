@@ -513,6 +513,7 @@ class Model:
         self._nbe_result = NBEResult(
             x=x, Y=sol.y[0], Y0=Y0, m=self._m, background=self._bg,
             info=SolverInfo.from_solution(sol, options, total_time),
+            species=self._species,
         )
         return self._nbe_result
 

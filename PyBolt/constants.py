@@ -17,3 +17,8 @@ cmToGeV = 5.06e+13 # [GeV**-1]
 # GeV in seconds
 sToGeV = 1.52e+24 # [GeV**-1]
 
+
+# Entropy density today, at T_0 = 2.7255 K
+S0_TODAY = 2891.2 # [cm**-3]
+# Critical density today divided by h^2
+RHO_CRIT_OVER_H2 = 1.05368e-5 # [GeV cm**-3]

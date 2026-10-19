@@ -14,7 +14,9 @@ from dataclasses import dataclass
 import matplotlib.pyplot as plt
 import numpy as np
 
+from .constants import RHO_CRIT_OVER_H2, S0_TODAY
 from .cosmology import s_ent
+from .species import Species
 
 
 def q2_f_eq(q: np.ndarray, p_type: str) -> np.ndarray:
@@ -67,6 +69,18 @@ class SolverInfo:
         )
 
 
+def _omega_h2(species, Y_end: float) -> float:
+    """Omega h^2 of a species with final comoving density Y_end. Assumes Y is
+    conserved after the run ends and X is non-relativistic today."""
+
+    if species is None or species.mass == 0.0:
+        raise ValueError(
+            "Omega h^2 needs a massive species; a massless one is dark radiation "
+            "(compute Delta N_eff instead)"
+        )
+    return species.mass * Y_end * S0_TODAY / RHO_CRIT_OVER_H2
+
+
 @dataclass(frozen=True, eq=False)
 class FBEResult:
     """Solution of the phase-space Boltzmann equation on an x = m/T, q = p/T grid.
@@ -102,9 +116,15 @@ class FBEResult:
         return self.q2f / self.q**2
 
     @property
+    def species(self) -> Species:
+        """The species the solve evolved (mass mDM, g_dof dof, statistics p_type)."""
+        return Species(self.mDM, self.g_dof, self.p_type)
+
+    @property
     def f_eq(self) -> np.ndarray:
-        """The physical massless equilibrium distribution on the q grid."""
-        return q2_f_eq(self.q, self.p_type) / self.q**2
+        """The physical equilibrium distribution of the species at each T, Nx x Nq."""
+        species = self.species
+        return np.array([species.f_eq(T, self.q) for T in self.T])
 
     def density(self) -> np.ndarray:
         """Comoving density Y = n/s on the x grid, by the trapezoidal rule in q [1]."""
@@ -118,6 +138,19 @@ class FBEResult:
             / s_ent(self.m / self.x)
         )
 
+    def omega_h2(self) -> float:
+        """Relic density Omega h^2 from the final comoving density. Assumes Y is
+        conserved after the run ends and X is non-relativistic today."""
+
+        return _omega_h2(self.species, self.density()[-1])
+
+    def mean_q(self) -> np.ndarray:
+        """Mean momentum <q> = int q^3 f / int q^2 f on the x grid, by the
+        trapezoidal rule [1]."""
+
+        return (np.trapezoid(self.q * self.q2f, self.q, axis=1)
+                / np.trapezoid(self.q2f, self.q, axis=1))
+
     def plot_final(self, ax=None, show=True, f_kwargs=None, eq_kwargs=None):
         """Plot the final q^2 f(q) against the equilibrium shape with the same number
         density. Returns (fig, ax, {"fBE": line, "Equilibrium": line})."""
@@ -130,7 +163,7 @@ class FBEResult:
         q = self.q
 
         # Normalised on the grid itself, so it holds for any g_dof and p_type.
-        eq_shape = q2_f_eq(q, self.p_type)
+        eq_shape = q**2 * self.f_eq[-1]
         eq_norm = eq_shape * np.trapezoid(f_final, q) / np.trapezoid(eq_shape, q)
 
         if ax is None:
@@ -205,6 +238,7 @@ class NBEResult(np.lib.mixins.NDArrayOperatorsMixin):
     m: float             # mass setting x = m/T [GeV]
     background: object   # the Background the solve ran against
     info: SolverInfo
+    species: Species = None  # the species the solve evolved; None if not known
 
     def __post_init__(self):
         for name in ("x", "Y"):
@@ -214,6 +248,12 @@ class NBEResult(np.lib.mixins.NDArrayOperatorsMixin):
     def T(self) -> np.ndarray:
         """Bath temperature on the x grid [GeV]."""
         return self.m / self.x
+
+    def omega_h2(self) -> float:
+        """Relic density Omega h^2 from the final Y. Assumes Y is conserved after the
+        run ends and X is non-relativistic today."""
+
+        return _omega_h2(self.species, float(self.Y[-1]))
 
     # -- deprecated: the result as the Y array --------------------------------
 
