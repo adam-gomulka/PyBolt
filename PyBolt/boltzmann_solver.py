@@ -2,7 +2,7 @@ import numpy as np
 from .cosmology import s_ent, LOG10_T_TABLE_MIN
 from .background import StandardCosmology
 from .processes import Process
-from .species import Species
+from .species import MASSLESS_LIMIT, Species
 from .results import FBEResult, NBEResult, SolverInfo, q2_f_eq
 from scipy.integrate import solve_ivp
 import time
@@ -192,10 +192,12 @@ class Model:
 
     def equilibriumFunction(self, q: np.array, T: float = None) -> np.array:
         """ q^2 f_eq(q) of the model's species at bath temperature T [GeV]. T may be
-        omitted only for a massless species, whose f_eq does not depend on it. """
+        omitted for a massless species, whose f_eq does not depend on it, and for one
+        whose mDM/T stays at or below MASSLESS_LIMIT over the whole x grid. """
 
         if T is None:
-            if self._species.mass > 0.0:
+            T_min = self._m / np.max(self._x)
+            if self._species.mass / T_min > MASSLESS_LIMIT:
                 raise ValueError(
                     "the equilibrium of a massive species depends on the temperature; "
                     "call equilibriumFunction(q, T)"

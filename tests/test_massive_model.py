@@ -47,6 +47,13 @@ def test_the_massless_equilibrium_function_is_unchanged():
     np.testing.assert_array_equal(model.equilibriumFunction(Q), q2_f_eq(Q, "b"))
 
 
+def test_a_mass_negligible_over_the_whole_grid_needs_no_temperature():
+    """mDM/T stays below MASSLESS_LIMIT on the default grid, so f_eq is the massless
+    one and equilibriumFunction(q) falls back to it."""
+    model = bz.Model(M_MU, 1e-10, 1.0, "b")
+    np.testing.assert_array_equal(model.equilibriumFunction(Q), q2_f_eq(Q, "b"))
+
+
 def decay():
     mu = M_E / M_MU
     return DecayToX(M_MU, 2.0, 1e-7, M_E, M_MU**4 * (1 - mu**2) ** 2 / 4)
