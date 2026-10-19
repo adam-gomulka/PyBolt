@@ -1,0 +1,126 @@
+"""DecayToX for an X of any mass and statistics: exact kinematics."""
+
+import numpy as np
+import pytest
+from scipy.integrate import quad
+
+from PyBolt import boltzmann_solver as bz
+from PyBolt.processes import DecayToX, kallen
+from PyBolt.species import Species
+
+M_TAU = 1.77686
+M_MU = 0.10565
+M_E = 0.000511
+COUPLING = 1e-7
+MSQ = 1.0
+X_VALUES = (0.1, 1.0, 5.0, 20.0)
+Q_VALUES = np.array([0.05, 0.5, 2.0, 10.0])
+
+
+def tau_decay(mu_X=None, statistics="b"):
+    process = DecayToX(M_TAU, 2.0, COUPLING, M_MU, MSQ)
+    if mu_X is not None:
+        process.bind_species(Species(mu_X * M_TAU, 1.0, statistics))
+    return process
+
+
+def f_FD(E):
+    return 1.0 / (np.exp(E) + 1.0)
+
+
+def gain_direct(x, q, mu, mu_X):
+    """int f1 (1 - f2) dE1 over the parent energies kinematics allows, by quad, in
+    units of T, with the limits written in their textbook (cancelling) form."""
+    E_X = np.sqrt(q * q + (mu_X * x) ** 2)
+    Delta = 1 + mu_X**2 - mu**2
+    if mu_X == 0.0:
+        lo, hi = Delta * x * x / (4 * q) + q / Delta, np.inf
+    else:
+        root = np.sqrt(Delta**2 - 4 * mu_X**2)
+        lo = (Delta * E_X - q * root) / (2 * mu_X**2)
+        hi = (Delta * E_X + q * root) / (2 * mu_X**2)
+    return quad(lambda E: f_FD(E) * (1 - f_FD(E - E_X)), lo, hi,
+                epsabs=0.0, epsrel=1e-12, limit=200)[0]
+
+
+def prefactor(x, q):
+    """The prefactor of DecayToX.collision, unchanged from the massless code."""
+    return 2 * 2.0 * COUPLING**2 * MSQ * x / M_TAU / 8 / np.pi / q
+
+
+@pytest.mark.parametrize("statistics", ["b", "f", "m"])
+@pytest.mark.parametrize("mu_X", [0.0, 0.01, 0.3])
+def test_production_matches_the_direct_energy_integral(mu_X, statistics):
+    """At f = 0 the gain is prefactor * int f1 (1 - f2), whatever X's statistics."""
+    process = tau_decay(mu_X, statistics)
+    mu = M_MU / M_TAU
+    for x in X_VALUES:
+        T = M_TAU / x
+        f_eq = process.species.f_eq(T, Q_VALUES)
+        got = process.collision(T, Q_VALUES, np.zeros_like(Q_VALUES), f_eq)
+        for q, value in zip(Q_VALUES, got):
+            expected = prefactor(x, q) * gain_direct(x, q, mu, mu_X)
+            if expected < 1e-280:
+                continue
+            # 1e-7, not tighter: the reference's textbook limits cancel as mu_X -> 0,
+            # and quad itself is good to a few 1e-9 here.
+            assert value == pytest.approx(expected, rel=1e-7), (x, q)
+
+
+@pytest.mark.parametrize("statistics", ["b", "f", "m"])
+def test_the_collision_vanishes_in_equilibrium(statistics):
+    process = tau_decay(0.3, statistics)
+    f_eq = process.species.f_eq(0.4, Q_VALUES)
+    np.testing.assert_array_equal(process.collision(0.4, Q_VALUES, f_eq, f_eq), 0.0)
+
+
+@pytest.mark.parametrize("statistics", ["b", "f", "m"])
+def test_the_collision_is_linear_in_the_distribution(statistics):
+    """The exact bracket is (1 +- f) - e^E f = 1 - f/f_eq."""
+    process = tau_decay(0.3, statistics)
+    f_eq = process.species.f_eq(0.4, Q_VALUES)
+    empty = process.collision(0.4, Q_VALUES, np.zeros_like(Q_VALUES), f_eq)
+    np.testing.assert_allclose(process.collision(0.4, Q_VALUES, 0.3 * f_eq, f_eq),
+                               0.7 * empty, rtol=1e-12)
+
+
+def test_a_tiny_mass_is_continuous_with_the_massless_decay():
+    massless, tiny = tau_decay(), tau_decay(1e-6)
+    for x in (0.1, 1.0, 5.0):
+        T = M_TAU / x
+        f_eq = 1.0 / np.expm1(Q_VALUES)
+        np.testing.assert_allclose(
+            tiny.collision(T, Q_VALUES, np.zeros_like(Q_VALUES), tiny.species.f_eq(T, Q_VALUES)),
+            massless.collision(T, Q_VALUES, np.zeros_like(Q_VALUES), f_eq), rtol=1e-5)
+
+
+def test_the_width_follows_the_kallen_function():
+    mu = M_MU / M_TAU
+    msq = COUPLING**2 * MSQ
+    assert tau_decay()._width() == pytest.approx(msq * (1 - mu**2) / M_TAU / 16 / np.pi,
+                                                 rel=1e-14)
+    assert tau_decay(0.3)._width() == pytest.approx(
+        msq * np.sqrt(kallen(1.0, mu**2, 0.09)) / M_TAU / 16 / np.pi, rel=1e-14)
+
+
+def test_a_kinematically_closed_decay_is_refused():
+    with pytest.raises(ValueError, match="closed"):
+        DecayToX(M_MU, 2.0, COUPLING, M_E, MSQ).bind_species(Species(0.2))
+
+
+def test_massive_X_number_and_phase_space_yields_agree():
+    """Same tolerance as the massless test_nbe_and_fbe_yields_agree_roughly."""
+    mu = M_E / M_MU
+    x = np.linspace(0.01, 20.0, 500)
+    q = np.linspace(0.01, 20.0, 250)
+
+    def model():
+        m = bz.Model(M_MU, 0.3 * M_MU, 1.0, "b", x=x, q=q)
+        m.add_process(DecayToX(M_MU, 2.0, 1e-8, M_E, M_MU**4 * (1 - mu**2) ** 2 / 4))
+        return m
+
+    Y_fbe = model().solve_fBE(solver_options={"method": "LSODA", "rtol": 1e-6,
+                                              "atol": 1e-24, "lband": 2,
+                                              "uband": 2}).density()[-1]
+    Y_nbe = model().solve_nBE(x).Y[-1]
+    assert Y_fbe == pytest.approx(Y_nbe, rel=0.2)

@@ -282,56 +282,110 @@ class Process(ABC):
         return self
 
 
-class DecayToX(Process): # 1 -> 2 decay where X is massless
+def kallen(a: float, b: float, c: float) -> float:
+    """Kallen function lambda(a, b, c) = a^2 + b^2 + c^2 - 2ab - 2ac - 2bc."""
+
+    return a * a + b * b + c * c - 2 * a * b - 2 * a * c - 2 * b * c
+
+
+class DecayToX(Process): # 1 -> 2 + X
     """
-    A class for the 2-body decay processes of a fermion particle into another massive fermion and a massless scalar DM
-    collision is used for the fBE solution, while number_rate is used for the nBE solution.
+    Two-body decay 1 -> 2 + X of a fermion 1 (mass m1, g_1 dof, Fermi-Dirac in the
+    bath) into a fermion 2 (mass m2) and the species X, of any mass and statistics
+    (the bound species). collision is used for the fBE, number_rate for the nBE.
+
+    Derivation of collision, in units of T, with x = m1/T, mu = m2/m1,
+    mu_X = m_X/m1 and E_X = sqrt(q^2 + (mu_X x)^2):
+
+    - With the bath in equilibrium, f2 (1 - f1) = f1 (1 - f2) e^{E_X}, so the
+      gain-minus-loss bracket for X is
+      f1 (1 - f2) [(1 +- f) - e^{E_X} f] = f1 (1 - f2) (e^{E_X} -+ 1) (f_eq - f)
+      (upper signs for a bosonic X, lower for a fermion; e^{E_X} for MB).
+    - For Fermi-Dirac f1, f2 with E2 = E1 - E_X, f1 (1 - f2) = (f(E2) - f(E1)) /
+      (e^{E_X} - 1). Over the parent energies E1- <= E1 <= E1+ that kinematics
+      allows, int f1 (1 - f2) dE1 =
+      [L(E1- - E_X) - L(E1+ - E_X) - L(E1-) + L(E1+)] / (e^{E_X} - 1), with
+      L(E) = log(1 + e^{-E}).
+    - E1+- = [Delta E_X +- q sqrt(Delta^2 - 4 mu_X^2)] / (2 mu_X^2), with
+      Delta = 1 + mu_X^2 - mu^2. The lower root is evaluated in the cancellation-free
+      form (Delta^2 x^2 + 4 q^2) / (2 (Delta E_X + q sqrt(...))). For mu_X = 0, E1+
+      is infinite.
+
+    Hence C = (1/q) prefactor [L-terms] S (f_eq - f), with the statistics factor
+    S = (e^{E_X} -+ 1)/(e^{E_X} - 1): 1 for a bosonic X, coth(E_X/2) for a fermion,
+    and e^{E_X}/(e^{E_X} - 1) for MB.
     """
-    def __init__(self, m1, g_1, coupling, 
+
+    massive_X_supported = True
+
+    def __init__(self, m1, g_1, coupling,
                  m2: float,
                  Msquared_stripped: float
                 ):
         super().__init__(m1 = m1, g_1 = g_1, coupling = coupling)
         self._Msquared = coupling**2*Msquared_stripped
+        self._m2 = m2
         self._mu = m2 / m1  # ratio of masses [1]
-        self._Gamma = self._Msquared*(1 - self._mu**2)/self._m1/16/np.pi # GeV
-        
+
+    def _check_species(self, species):
+        if self._m1 <= self._m2 + species.mass:
+            raise ValueError(
+                "the decay {:g} -> {:g} + {:g} GeV is kinematically closed".format(
+                    self._m1, self._m2, species.mass)
+            )
+
+    def _width(self):
+        """Partial width Gamma(1 -> 2 + X) [GeV]."""
+
+        mu_X = self.species.mass / self._m1
+        return (self._Msquared * np.sqrt(kallen(1.0, self._mu**2, mu_X**2))
+                / self._m1 / 16 / np.pi)
 
     def number_rate(self, T, Y):
         x = self._m1 / T
 
         return (
             8
-            * self._Gamma
+            * self._width()
             * self._m1**3
             * (kn(1, x) / x)
             * (1 - Y / self.species.Y_eq(T))
             / (2 * np.pi) ** 2
         )
 
+    def _statistics_factor(self, E_X):
+        """S = (e^{E_X} -+ 1)/(e^{E_X} - 1) for the bound species' statistics."""
+
+        statistics = self.species.statistics
+        if statistics == "b":
+            return 1.0
+        if statistics == "f":
+            return 1.0 / np.tanh(E_X / 2.0)
+        return -1.0 / np.expm1(-E_X)
+
     def collision(self, T, q, f, f_eq):
         x = self._m1 / T
+        mu_X = self.species.mass / self._m1
+        E_X = np.sqrt(q**2 + (mu_X * x) ** 2)
 
-        # The following structure comes from the integration limits
-        Elim1 = np.max(
-            [
-                x * np.ones(q.shape),
-                x * self._mu + q,
-                x**2
-                * (1 + 4 * q**2 / (x**2 * (1 - self._mu**2)) - self._mu**2)
-                / 4
-                / q,
-            ],
-            axis=0,
-        )  # [1]
-        Elim2 = np.max(
-            [x - q, x * self._mu * np.ones(q.shape), x**2 / 4 / q], axis=0
-        )  # [1]
+        Delta = 1.0 + mu_X**2 - self._mu**2
+        root = np.sqrt(Delta**2 - 4.0 * mu_X**2)
+        E_lo = (Delta**2 * x**2 + 4.0 * q**2) / (2.0 * (Delta * E_X + q * root))
+        # Physical bounds E1 >= m1 and E2 >= m2; the exact root already satisfies
+        # them, so this only absorbs rounding.
+        E_lo = np.maximum(E_lo, np.maximum(x, x * self._mu + E_X))
+
+        energy_integral = np.log1p(np.exp(-(E_lo - E_X))) - np.log1p(np.exp(-E_lo))
+        if mu_X > 0.0:
+            E_hi = (Delta * E_X + q * root) / (2.0 * mu_X**2)
+            energy_integral = (energy_integral + np.log1p(np.exp(-E_hi))
+                               - np.log1p(np.exp(-(E_hi - E_X))))
 
         return (
             (2 * self._g_1 * self._Msquared * x / self._m1 / 8 / np.pi / q)
-            * (np.log1p(np.exp(-Elim1)) - np.log1p(np.exp(-Elim2)))
-            * (f - f_eq)
+            * energy_integral
+            * self._statistics_factor(E_X)
+            * (f_eq - f)
         )
 
 
