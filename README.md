@@ -73,6 +73,13 @@ To use a reheating history instead, pass a background to the model, e.g.
 - The solvers return results that do not change when the model does. `solve_fBE` returns an `FBEResult` with `x`, `T`, `q`, `q2f` (`q^2 f`), `f` (the physical f), `density()`, `plot_final()`, `plot_2d()` and solver diagnostics in `info`; `solve_nBE` returns an `NBEResult` with `x`, `T`, `Y`, `species` and `info`. Both have `omega_h2()`; `FBEResult` also has `mean_q()`. The initial condition `f_init` is the physical f; `equilibriumFunction(q, T)` returns `q^2 f_eq` at temperature `T`, which may be omitted when `mDM/T` stays at or below `MASSLESS_LIMIT` (1e-6) over the whole x grid.
 - Deprecated, still working: `addCollisionTerm`, `solve_nBE(x, Rate, Y0)` and `Process.collisionTerm(x, q, q^2 f, q^2 f_eq)`/`rate(x, Y)` use `x = m1/T` and the `q^2 f` form, and need every process mass to equal `m`. Also `solve_fBE(f0)` with `f0 = q^2 f`; `getSolution()`, `getDensity()`, `getAbundance()`, `plotFinalPDF()` and `plot2D()`, which read the last result; and using the `solve_nBE` result as an array.
 
+## Notebooks
+
+`notebooks/` walks through every feature, one topic per notebook: the quickstart,
+species and thermodynamics, expansion histories, decays and massive species,
+freeze-out, custom processes and the API, and parameter scans. See
+[`notebooks/README.md`](notebooks/README.md).
+
 ## Scanning over the decay constant
 
 `fBE_LFC.py` solves a grid of $f_a$ values from the command line and writes the final
