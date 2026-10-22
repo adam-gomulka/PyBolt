@@ -473,6 +473,9 @@ class LeptonAnnihilationToAxionMB(Process): # l_i + l_j -> X + gamma_k
 class PrimakoffScatteringMB(Process): # l_i + X -> l_j + gamma_k 
     """
     Primakoff scattering of axion on a lepton. Axion (massless) is the particle of interest in this reaction. The leptons are Maxwell-Boltzmann, except as described under ``simplify``. We also assume that the axion number of dof is 1.
+
+    g_1 counts the dof of one charge; both l- and l+ scatter, and collision and
+    number_rate each count both.
     """
 
     def __init__(self, m1, g_1, coupling, simplify: bool = False):
@@ -538,16 +541,15 @@ class PrimakoffScatteringMB(Process): # l_i + X -> l_j + gamma_k
     def _kernel_prefactor(self, x, q):
         prefactor = 2 * self._g_1**2 * (e_g * self._coupling)**2 * self._m1**3
 
-        # The trailing /2: the collision term is half the kernel.
-        return prefactor * np.exp(-q) / (q * x * 32 * (2*np.pi)**3) / 2
+        return prefactor * np.exp(-q) / (q * x * 32 * (2*np.pi)**3)
 
     def collision(self, T, q, f, f_eq):
-        C_half = self._kernel(self._m1 / T, q)
+        C_func = self._kernel(self._m1 / T, q)
 
         if self.simplify:
-            return C_half
+            return C_func
         else:
-            return (1 - f/f_eq) * C_half
+            return (1 - f/f_eq) * C_func
 
 
 class SelfAnnihilationNBE(Process): # X X <-> SM SM

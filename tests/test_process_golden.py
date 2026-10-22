@@ -4,6 +4,10 @@ tests/data/process_golden.npz was written by make_process_golden.py from the cod
 stood before collision()/number_rate() existed. Old and new methods must both
 reproduce it.
 
+The Primakoff collision terms (C_pri_*) have since been doubled exactly: the recorded
+code counted one lepton charge, while its number rate counted both (see
+test_rate_consistency.py). Everything else is the original recording.
+
 Tolerance: x -> T = m1/x -> m1/T round-trips through one division each way, which
 costs an ulp, and DecayToX's log1p difference can cancel. Hence rtol 1e-12 plus an
 atol of 1e-12 of each row's largest value, instead of exact equality.
