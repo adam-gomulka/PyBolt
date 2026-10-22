@@ -143,6 +143,21 @@ def test_error_shrinks_when_the_q_grid_is_refined(reheating):
 # -- the case that already worked must keep working ---------------------------
 
 
+def test_a_decoupled_thermal_population_keeps_its_comoving_number():
+    """Without collisions Y = n/s is conserved, also while h_s changes through the QCD
+    transition. redshift_coeff must be the log-derivative of the h_s in s; with gtilda
+    taken from a separate spline Y drifted by 1.2%, independently of the grid."""
+
+    q = np.linspace(1e-2, 25.0, 250)
+    model = bz.Model(1.0, 0.0, 1.0, "b")
+    model.changeGrid(np.geomspace(0.05, 20.0, 300), q)  # T from 20 GeV to 50 MeV
+    model.add_collision(lambda T, q, f, f_eq: 0.0 * q)
+    result = model.solve_fBE(f_init=model.species.f_eq(1.0, q), solver_options=dict(SOLVER))
+
+    Y = result.density()
+    assert np.max(np.abs(Y / Y[0] - 1)) < 2e-3
+
+
 def test_standard_background_still_matches_the_exact_solution():
     standard = StandardCosmology()
     q, f = advect(standard)

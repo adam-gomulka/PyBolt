@@ -52,14 +52,14 @@ h_s = lambda T: np.where(
     np.log10(T) > LOG10_T_TABLE_MAX, G_PLATEAU, hy_spline(np.log10(T))
 )
 
-# Creating a spline for log hs as a function of log T
-hslog = CubicSpline(dof_arr[:, 0] - 3, np.log10(hy))
-
-# Derivative of the spline
-dloghdlogT = hslog.derivative()
-# gtilda = (1/3) dln h_s/dln T; zero above the table, where h_s is constant.
+# Derivative of the h_s spline in log10 T
+dh_dlog10T = hy_spline.derivative()
+# gtilda = (1/3) dln h_s/dln T of the h_s above, so that the fBE's momentum redshift
+# conserves n/s; zero above the table, where h_s is constant.
 gtilda = lambda T: np.where(
-    np.log10(T) > LOG10_T_TABLE_MAX, 0.0, (1 / 3) * dloghdlogT(np.log10(T))
+    np.log10(T) > LOG10_T_TABLE_MAX,
+    0.0,
+    dh_dlog10T(np.log10(T)) / (3 * np.log(10.0) * hy_spline(np.log10(T))),
 )
 
 # ============== Cosmological quantities ==============

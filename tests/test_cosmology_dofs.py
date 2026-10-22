@@ -59,6 +59,18 @@ def test_gtilda_vanishes_above_the_table():
     np.testing.assert_allclose(cosmology.gtilda(T), 0.0, rtol=0, atol=0)
 
 
+def test_gtilda_is_the_log_derivative_of_h_s_itself():
+    """gtilda = (1/3) dln h_s/dln T of the same h_s that s_ent uses. Taken from a
+    separate spline it differed by up to 0.03 near the QCD transition, and the fBE then
+    failed to conserve the comoving number of a decoupled species."""
+
+    T = np.logspace(-2.9, LOG10_T_MAX - 0.01, 400)
+    step = 1e-5  # in ln T
+    numerical = (np.log(cosmology.h_s(T * np.exp(step)))
+                 - np.log(cosmology.h_s(T * np.exp(-step)))) / (6 * step)
+    np.testing.assert_allclose(cosmology.gtilda(T), numerical, rtol=0, atol=1e-7)
+
+
 def test_no_cubic_blowup_far_above_the_table():
     """The bug being fixed: unclamped cubic extrapolation runs away with log10(T)."""
 
