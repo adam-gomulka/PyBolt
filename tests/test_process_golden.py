@@ -6,7 +6,10 @@ reproduce it.
 
 The Primakoff collision terms (C_pri_*) have since been doubled exactly: the recorded
 code counted one lepton charge, while its number rate counted both (see
-test_rate_consistency.py). Everything else is the original recording.
+test_rate_consistency.py), and then re-recorded when the ek integrand was rewritten
+to avoid cancellation at small q (test_primakoff_small_q.py); they moved by at most
+6e-9, inside the 1e-6 accuracy of the quadrature itself. Everything else is the
+original recording.
 
 Tolerance: x -> T = m1/x -> m1/T round-trips through one division each way, which
 costs an ulp, and DecayToX's log1p difference can cancel. Hence rtol 1e-12 plus an

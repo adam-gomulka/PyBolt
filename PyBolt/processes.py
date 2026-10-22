@@ -470,7 +470,31 @@ class LeptonAnnihilationToAxionMB(Process): # l_i + l_j -> X + gamma_k
             return (1 - f/f_eq) * C_func
 
 
-class PrimakoffScatteringMB(Process): # l_i + X -> l_j + gamma_k 
+# Below this v, _primakoff_G uses its Taylor series; the closed form cancels there.
+_PRIMAKOFF_SERIES_MAX_V = 0.05
+# G(v) = sum_{n>=3} (-1)^(n+1) (n-1)(n-2) / (2n(n+1)) v^(n+1), from n = 3 up.
+_PRIMAKOFF_SERIES_COEFFS = tuple((-1.0) ** (n + 1) * (n - 1) * (n - 2) / (2.0 * n * (n + 1))
+                                 for n in range(3, 16))
+
+
+def _primakoff_G(v: np.array) -> np.array:
+    """G(v) = (3 + v) log(1 + v) - 5v/2 - v/(2(1 + v)), which is O(v^4) as v -> 0.
+
+    With s = x^2 (1 + v), the s integral of the Primakoff cross section is
+    S(s) = 2 x^2 G(v) + const, so S(s+) - S(s-) = 2 x^2 (G(v+) - G(v-)).
+    """
+
+    v = np.asarray(v, dtype=float)
+    v_small = np.minimum(v, _PRIMAKOFF_SERIES_MAX_V)
+    series = np.zeros_like(v_small)
+    for coefficient in reversed(_PRIMAKOFF_SERIES_COEFFS):  # Horner in v
+        series = series * v_small + coefficient
+    series = series * v_small**4
+    closed_form = (3 + v) * np.log1p(v) - 2.5 * v - v / (2 * (1 + v))
+    return np.where(v < _PRIMAKOFF_SERIES_MAX_V, series, closed_form)
+
+
+class PrimakoffScatteringMB(Process): # l_i + X -> l_j + gamma_k
     """
     Primakoff scattering of axion on a lepton. Axion (massless) is the particle of interest in this reaction. The leptons are Maxwell-Boltzmann, except as described under ``simplify``. We also assume that the axion number of dof is 1.
 
@@ -525,12 +549,13 @@ class PrimakoffScatteringMB(Process): # l_i + X -> l_j + gamma_k
     def _reduced_integrand(self, t, q_i, x2, a):
         ek = a + t
 
-        def s_integral(s):
-            return 2*s*np.log(s/x2) + 4*x2*np.log(s) - 5*s + x2**2/s
-
-        root = 2*q_i*np.sqrt(ek**2 - x2)
-        base = x2 + 2*ek*q_i
-        damped = (s_integral(base + root) - s_integral(base - root)) * np.exp(-t)
+        # S(s+) - S(s-) for s+- = x^2 + 2 ek q +- 2 q sqrt(ek^2 - x^2), written via
+        # v+- = s+-/x^2 - 1. Taking S at each end cancels catastrophically at small q.
+        x = np.sqrt(x2)
+        root = np.sqrt((ek - x) * (ek + x))
+        v_plus = 2*q_i*(ek + root)/x2
+        v_minus = 2*q_i/(ek + root)
+        damped = 2*x2*(_primakoff_G(v_plus) - _primakoff_G(v_minus)) * np.exp(-t)
 
         if self.simplify:
             return damped

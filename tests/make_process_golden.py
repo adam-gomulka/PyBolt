@@ -5,7 +5,8 @@ Run once, before processes.py changes, from the repository root:
     python tests/make_process_golden.py
 
 The stored file is that recording with the Primakoff collision terms (C_pri_*)
-doubled, once they were made to count both lepton charges. Re-running this script
+doubled, once they were made to count both lepton charges, and then re-recorded
+with the cancellation-free ek integrand. Re-running this script
 reproduces it to rounding (the x -> T round trip costs an ulp), not bit for bit.
 """
 
