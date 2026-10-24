@@ -148,6 +148,40 @@ def test_a_table_is_refused_for_the_q_grid_it_was_not_built_for():
         process.collisionTerm(1.0, other_q, np.zeros_like(other_q), feq_boson(other_q))
 
 
+def collision_at(process, x):
+    return process.collision(M_MUON / x, Q, np.zeros_like(Q), feq_boson(Q))
+
+
+@pytest.mark.parametrize("x", [1e-4, 40.0])
+def test_a_table_is_refused_outside_its_x_range(x):
+    """The spline would extrapolate log I silently, e.g. on a grid extended after
+    tabulate() or a table built on a model's x for a process of another mass."""
+
+    process = LeptonAnnihilationToAxionMB(M_MUON, G_LEPTON, COUPLING, False)
+    process.tabulate(X_RANGE, Q)
+
+    with pytest.raises(ValueError, match="outside the kernel table"):
+        collision_at(process, x)
+
+
+def test_a_table_serves_the_margin_past_its_x_range():
+    """LSODA steps slightly past the end of the interval; the margin is for that."""
+
+    process = LeptonAnnihilationToAxionMB(M_MUON, G_LEPTON, COUPLING, False)
+    process.tabulate(X_RANGE, Q)
+
+    assert np.all(np.isfinite(collision_at(process, 1.01 * X_RANGE[-1])))
+
+
+def test_an_adopted_table_keeps_its_x_range():
+    donor = LeptonAnnihilationToAxionMB(M_MUON, G_LEPTON, COUPLING, False).tabulate(X_RANGE, Q)
+    borrower = LeptonAnnihilationToAxionMB(M_MUON, G_LEPTON, 2 * COUPLING, False)
+    borrower.adopt_table(donor)
+
+    with pytest.raises(ValueError, match="outside the kernel table"):
+        collision_at(borrower, 40.0)
+
+
 def test_a_table_is_refused_across_different_simplify_settings():
     donor = LeptonAnnihilationToAxionMB(M_MUON, G_LEPTON, COUPLING, True).tabulate(X_RANGE, Q)
     borrower = LeptonAnnihilationToAxionMB(M_MUON, G_LEPTON, COUPLING, False)

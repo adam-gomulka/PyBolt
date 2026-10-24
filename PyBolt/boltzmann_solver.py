@@ -356,6 +356,14 @@ class Model:
                 "({},); got {}".format(q.size, initial.shape)
             )
         fq0 = initial if f0 is not None else q**2 * initial
+        if not (self._processes or self._collisions or self._collision_terms):
+            # Free streaming is a valid run, but far more often add_process was missed.
+            warnings.warn(
+                "solve_fBE has no collision terms, so f_init only redshifts; "
+                "add_process(process) or add_collision(func) first, or add a zero "
+                "collision to free-stream on purpose",
+                UserWarning, stacklevel=2,
+            )
         solver_options = dict(solver_options or {})
         self._warn_below_dof_table(x)
         self._warn_massless_only(x)

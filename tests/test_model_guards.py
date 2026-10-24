@@ -92,3 +92,20 @@ def test_bad_x_grid_is_rejected(x):
         model().changeGrid(x, Q)
     with pytest.raises(ValueError, match="x grid"):
         model().solve_nBE(x, lambda x_, Y_: 0.0 * Y_, 0.0)
+
+
+def test_solve_fBE_warns_when_nothing_was_added():
+    """Without collision terms f_init only redshifts. That is a valid run, but far
+    more often add_process was forgotten, and Y = 0 looked like a real result."""
+
+    with pytest.warns(UserWarning, match="no collision terms"):
+        model(x=np.linspace(1.0, 2.0, 5), q=Q).solve_fBE(solver_options={"method": "LSODA"})
+
+
+def test_solve_fBE_does_not_warn_with_a_zero_collision():
+    m = model(x=np.linspace(1.0, 2.0, 5), q=Q)
+    m.add_collision(lambda T, q, f, f_eq: 0.0 * q)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        m.solve_fBE(solver_options={"method": "LSODA"})

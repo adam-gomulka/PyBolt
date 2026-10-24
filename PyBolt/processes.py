@@ -3,7 +3,7 @@ import warnings
 import numpy as np
 from abc import ABC
 from scipy.interpolate import CubicSpline
-from scipy.special import kn, kve  # Bessel functions
+from scipy.special import kve  # Bessel functions
 from scipy.integrate import quad
 from .cosmology import nmeq, npheq, s_ent
 from .constants import e_g
@@ -215,7 +215,18 @@ class Process(ABC):
                 "again with the grid the solver will use, or drop the table."
             )
 
-        return np.exp(self._kernel_table(np.log(x)))
+        # The cubic spline would extrapolate log I silently outside its nodes.
+        log_x = np.log(x)
+        lo, hi = self._kernel_table.x[0], self._kernel_table.x[-1]
+        if np.any(log_x < lo) or np.any(log_x > hi):
+            raise ValueError(
+                "x = m1/T = {} is outside the kernel table, which covers x = {:.6g} "
+                "to {:.6g}. Call tabulate() with the x = m1/T range of this process "
+                "(x * m1/m on a model grid of mass m), or drop the table.".format(
+                    x, np.exp(lo), np.exp(hi))
+            )
+
+        return np.exp(self._kernel_table(log_x))
 
     def _kernel(self, x: float, q: np.array) -> np.array:
         """``A(x, q)``: the collision term with the ``f``-dependent factor removed."""
@@ -431,9 +442,16 @@ class LeptonAnnihilationToAxionMB(Process): # l_i + l_j -> X + gamma_k
     def sigmaV_ann(self, x: float) -> float:
         """ Velocity-averaged annihilation cross section (for MB distributions)"""
 
-        integral, _ = quad(lambda s: lam_f(s,self._m1,self._m1)*self.sigma_ann(s)*kn(1,np.sqrt(s)*x/self._m1)/np.sqrt(s),4*self._m1**2,np.inf)
+        # K1(y)/K2(x)^2 with y = sqrt(s) x/m1 >= 2x, written as kve(1, y) e^{-(y - 2x)}
+        # / kve(2, x)^2: kn underflows beyond x ~ 700 and the ratio became 0/0.
+        def integrand(s):
+            y = np.sqrt(s) * x / self._m1
+            return (lam_f(s, self._m1, self._m1) * self.sigma_ann(s)
+                    * kve(1, y) * np.exp(-(y - 2 * x)) / np.sqrt(s))
 
-        return x*integral/kn(2,x)**2/8/self._m1**5 # [GeV**-2]
+        integral, _ = quad(integrand, 4*self._m1**2, np.inf)
+
+        return x*integral/kve(2,x)**2/8/self._m1**5 # [GeV**-2]
         
 
     def number_rate(self, T, Y):
@@ -532,9 +550,16 @@ class PrimakoffScatteringMB(Process): # l_i + X -> l_j + gamma_k
     def sigmaV_prim(self, x: float) -> float:
         """ Velocity-averaged cross section of the Primakoff scattering (for MB distributions)"""
 
-        integral, _ = quad(lambda s: lam_f(s,self._m1,0.0)*self.sigma_prim(s)*kn(1,np.sqrt(s)*x/self._m1)/np.sqrt(s),self._m1**2,np.inf)
-        
-        return x**3*integral/kn(2,x)/16/self._m1**5 # [GeV**-2]
+        # K1(y)/K2(x) with y = sqrt(s) x/m1 >= x, written as kve(1, y) e^{-(y - x)}
+        # / kve(2, x): kn underflows beyond x ~ 700 and the ratio became 0/0.
+        def integrand(s):
+            y = np.sqrt(s) * x / self._m1
+            return (lam_f(s, self._m1, 0.0) * self.sigma_prim(s)
+                    * kve(1, y) * np.exp(-(y - x)) / np.sqrt(s))
+
+        integral, _ = quad(integrand, self._m1**2, np.inf)
+
+        return x**3*integral/kve(2,x)/16/self._m1**5 # [GeV**-2]
 
 
     def number_rate(self, T, Y):
