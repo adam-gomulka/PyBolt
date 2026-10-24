@@ -128,15 +128,20 @@ X_NBE = np.linspace(0.01, 20.0, 40)
 
 
 def test_decay_gives_the_same_yield_both_ways():
-    """Both paths evaluate the rate at the same T, so they agree to rounding."""
+    """Both paths evaluate the rate at the same T. They still differ at the solver's
+    tolerance: the legacy process is unbound (a massless X) and the added one carries
+    the model's mDM = 1e-10, which is enough to change Radau's step sequence. The
+    difference scales with rtol (5e-7 at 1e-6, 7e-11 at 1e-10), so it is checked at a
+    tight rtol."""
     legacy, new = model(x=X_NBE), model(x=X_NBE)
     new.add_process(decay())
+    options = {"rtol": 1e-10}
 
     with pytest.warns(DeprecationWarning):
-        Y_legacy = legacy.solve_nBE(X_NBE, decay().rate, 0.0).Y
-    Y_new = new.solve_nBE(X_NBE, Y0=0.0).Y
+        Y_legacy = legacy.solve_nBE(X_NBE, decay().rate, 0.0, solver_options=options).Y
+    Y_new = new.solve_nBE(X_NBE, Y0=0.0, solver_options=options).Y
 
-    np.testing.assert_allclose(Y_new, Y_legacy, rtol=1e-12)
+    np.testing.assert_allclose(Y_new, Y_legacy, rtol=1e-9)
 
 
 def test_the_yield_does_not_depend_on_the_model_mass():

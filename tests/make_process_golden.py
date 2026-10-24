@@ -6,7 +6,9 @@ Run once, before processes.py changes, from the repository root:
 
 The stored file is that recording with the Primakoff collision terms (C_pri_*)
 doubled, once they were made to count both lepton charges, and then re-recorded
-with the cancellation-free ek integrand. Re-running this script
+with the cancellation-free ek integrand. It was re-recorded again when g_rho and
+h_s became monotone PCHIP interpolants: the collision terms did not move, and the
+rates moved by at most 0.095% through s in their inverse terms. Re-running this script
 reproduces it to rounding (the x -> T round trip costs an ulp), not bit for bit.
 """
 

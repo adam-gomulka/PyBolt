@@ -1,6 +1,6 @@
 import numpy as np
 from .constants import MPL, Zeta3
-from scipy.interpolate import CubicSpline  # interpolation
+from scipy.interpolate import PchipInterpolator  # monotone interpolation
 from scipy.integrate import quad
 from scipy.special import kn  # Bessel function
 
@@ -29,19 +29,33 @@ dof_arr = np.array(
 )
 
 
-gx = dof_arr[:, 0] - 3  # log10(T/GeV) points
-gy = dof_arr[:, 1]  # g points
-hy = dof_arr[:, 1] / dof_arr[:, 2]  # h points
-
-# Constructing the cubic splines for interpolation
-gy_spline = CubicSpline(gx, gy)
-hy_spline = CubicSpline(gx, hy)
-
-# Above the table (282 GeV) the dofs are clamped to the SM plateau, since cubic
-# extrapolation diverges. Below 1 MeV the splines still extrapolate.
-LOG10_T_TABLE_MAX = gx[-1]  # log10(T/GeV) of the last tabulated point
-LOG10_T_TABLE_MIN = gx[0]  # log10(T/GeV) of the first tabulated point
 G_PLATEAU = 106.75  # all SM dof relativistic
+
+# Not from 1606.07494: the table stops at 282 GeV with g_rho = 104.98, short of the
+# plateau. These nodes join it to G_PLATEAU at 10 TeV; the second one is flat, so
+# the interpolant reaches the plateau with zero slope and gtilda stays continuous.
+# | log10(T/MeV) | g_rho | g_rho/g_s |
+plateau_arr = np.array(
+    [
+        [7.00, G_PLATEAU, 1.0],
+        [8.00, G_PLATEAU, 1.0],
+    ]
+)
+
+nodes = np.vstack([dof_arr, plateau_arr])
+gx = nodes[:, 0] - 3  # log10(T/GeV) points
+gy = nodes[:, 1]  # g points
+hy = nodes[:, 1] / nodes[:, 2]  # h points
+
+# Monotone (PCHIP) interpolation: a cubic spline overshoots between the nodes, which
+# made h_s decrease with T, and so gtilda negative, near 10 MeV and 250 GeV.
+gy_spline = PchipInterpolator(gx, gy)
+hy_spline = PchipInterpolator(gx, hy)
+
+# Above the last node the dofs are clamped to the SM plateau, which the interpolants
+# already reach there. Below 1 MeV they still extrapolate.
+LOG10_T_TABLE_MAX = gx[-1]  # log10(T/GeV) of the last node (100 TeV)
+LOG10_T_TABLE_MIN = gx[0]  # log10(T/GeV) of the first tabulated point
 
 
 # Functions for density and entropy dofs

@@ -5,7 +5,7 @@ attractor, rho_R = (2/5) Gamma rho_phi / H, which gives H ~ T^4 and w = 3/8. Bel
 T_rh it is the standard cosmology. The switch is hard, and the resulting O(1) step in
 H is kept rather than smoothed -- measuring it against tier 2 is the point.
 
-Tests run above 282 GeV wherever an exact number is wanted, because the dof clamp
+Tests run above 100 TeV wherever an exact number is wanted, because the dof clamp
 makes g_rho constant and gtilda exactly zero there.
 """
 
@@ -20,7 +20,7 @@ from PyBolt.background import (
 )
 from PyBolt.constants import MPL
 
-T_RH = 1e3  # GeV, above the dof table so g_rho is on the plateau
+T_RH = 1e3  # GeV, above the dof table, where g_rho is within 1.7% of the plateau
 
 
 @pytest.fixture
@@ -44,11 +44,11 @@ def test_gamma_factor_is_configurable():
 def test_w_is_three_eighths_where_the_dofs_do_not_change(bg):
     """T ~ a^(-3/8) when the bath is replenished and g_rho holds still.
 
-    These temperatures are above the dof table, where g_rho is clamped flat, so the
+    These temperatures are above the plateau clamp, where g_rho is flat, so the
     dof correction below is switched off and 3/8 is exact.
     """
 
-    T = np.array([2e3, 1e4, 1e6])
+    T = np.array([2e5, 1e6, 1e8])
     np.testing.assert_allclose(bg.w(T), 3.0 / 8.0, rtol=1e-12)
 
 
@@ -101,7 +101,7 @@ def test_w_agrees_with_the_numerical_background_through_the_transition():
 def test_H_scales_as_T_to_the_fourth_during_reheating(bg):
     """On the plateau g_rho is constant, so the attractor is a pure quartic."""
 
-    T = np.array([2e3, 4e3, 8e3])
+    T = np.array([2e5, 4e5, 8e5])
     H = bg.H(T)
 
     np.testing.assert_allclose(H[1] / H[0], 2.0**4, rtol=1e-10)
@@ -118,7 +118,7 @@ def test_H_matches_the_closed_form_attractor(bg):
 def test_entropy_dilution_is_five_during_reheating(bg):
     """3/w - 3 - 3*gtilda with w = 3/8 and gtilda = 0 on the plateau."""
 
-    np.testing.assert_allclose(bg.dln_sa3_dlnx(1e4), 5.0, rtol=1e-12)
+    np.testing.assert_allclose(bg.dln_sa3_dlnx(1e6), 5.0, rtol=1e-12)
 
 
 def test_expansion_is_faster_than_radiation_domination_above_T_rh(bg):

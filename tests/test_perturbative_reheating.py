@@ -15,7 +15,7 @@ from PyBolt.background import (
     SuddenDecayReheating,
 )
 
-T_RH = 1e3  # GeV, above the dof table so g_rho sits on the plateau
+T_RH = 1e3  # GeV, above the dof table, where g_rho is within 1.7% of the plateau
 T_START = 1e5  # GeV, where a run using this background would begin
 
 
