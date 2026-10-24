@@ -296,6 +296,22 @@ class Process(ABC):
         return self
 
 
+class _KernelCollision:
+    """``collision`` for a process built on the tabulatable kernel ``A(x, q)``.
+
+    A mixin rather than a Process subclass: Process.__init_subclass__ requires every
+    subclass to implement number_rate, which this shared piece does not.
+    """
+
+    def collision(self, T, q, f, f_eq):
+        C_func = self._kernel(self._m1 / T, q)
+
+        if self.simplify:
+            return C_func
+        else:
+            return (1 - f/f_eq) * C_func
+
+
 def kallen(a: float, b: float, c: float) -> float:
     """Kallen function lambda(a, b, c) = a^2 + b^2 + c^2 - 2ab - 2ac - 2bc."""
 
@@ -411,7 +427,7 @@ def lam_f(x: float, y: float, z: float) -> float:
         return (x - (y+z)**2)*(x - (y-z)**2) # [GeV**4]
 
 
-class LeptonAnnihilationToAxionMB(Process): # l_i + l_j -> X + gamma_k 
+class LeptonAnnihilationToAxionMB(_KernelCollision, Process): # l_i + l_j -> X + gamma_k
     """
     Annihilation of two leptons into an axion and a photon. Axion (massless) is the particle of interest in this reaction. The leptons are Maxwell-Boltzmann. We also assume that the axion number of dof is 1.
     """
@@ -479,14 +495,6 @@ class LeptonAnnihilationToAxionMB(Process): # l_i + l_j -> X + gamma_k
 
         return prefactor * np.exp(-q) / (q * x * 2 * (2*np.pi)**3)
 
-    def collision(self, T, q, f, f_eq):
-        C_func = self._kernel(self._m1 / T, q)
-
-        if self.simplify:
-            return C_func
-        else:
-            return (1 - f/f_eq) * C_func
-
 
 # Below this v, _primakoff_G uses its Taylor series; the closed form cancels there.
 _PRIMAKOFF_SERIES_MAX_V = 0.05
@@ -512,7 +520,7 @@ def _primakoff_G(v: np.array) -> np.array:
     return np.where(v < _PRIMAKOFF_SERIES_MAX_V, series, closed_form)
 
 
-class PrimakoffScatteringMB(Process): # l_i + X -> l_j + gamma_k
+class PrimakoffScatteringMB(_KernelCollision, Process): # l_i + X -> l_j + gamma_k
     """
     Primakoff scattering of axion on a lepton. Axion (massless) is the particle of interest in this reaction. The leptons are Maxwell-Boltzmann, except as described under ``simplify``. We also assume that the axion number of dof is 1.
 
@@ -592,14 +600,6 @@ class PrimakoffScatteringMB(Process): # l_i + X -> l_j + gamma_k
         prefactor = 2 * self._g_1**2 * (e_g * self._coupling)**2 * self._m1**3
 
         return prefactor * np.exp(-q) / (q * x * 32 * (2*np.pi)**3)
-
-    def collision(self, T, q, f, f_eq):
-        C_func = self._kernel(self._m1 / T, q)
-
-        if self.simplify:
-            return C_func
-        else:
-            return (1 - f/f_eq) * C_func
 
 
 class SelfAnnihilationNBE(Process): # X X <-> SM SM

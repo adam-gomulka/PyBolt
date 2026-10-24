@@ -121,10 +121,7 @@ class Model:
         q = _check_q_grid(q)
 
         self._m = m
-        self._mDM = mDM
-        self._g = g_dof
-        self._p_type = p_type
-        self._species = Species(mDM, g_dof, p_type)
+        self._species = Species(mDM, g_dof, p_type)  # the only copy of mDM, g_dof, p_type
         self._bg = StandardCosmology() if background is None else background
 
         self._x = x
@@ -202,7 +199,7 @@ class Model:
                     "the equilibrium of a massive species depends on the temperature; "
                     "call equilibriumFunction(q, T)"
                 )
-            return q2_f_eq(q, self._p_type)
+            return q2_f_eq(q, self._species.statistics)
         return q**2 * self._species.f_eq(T, q)
 
     def add_process(self, process) -> None:
@@ -368,6 +365,8 @@ class Model:
         self._warn_below_dof_table(x)
         self._warn_massless_only(x)
 
+        species = self._species
+
         # Sizes of x and q arrays
         sx = x.size
         sq = q.size
@@ -378,10 +377,10 @@ class Model:
         def fBE_RHS(x: float, fq: np.array) -> np.array:
             """ The right-hand side of the full Boltzmann equation df/dx = RHS """
 
-            eq = np.sqrt((self._mDM * x / self._m) ** 2 + q**2)
+            eq = np.sqrt((species.mass * x / self._m) ** 2 + q**2)
             # Physical equilibrium of the species at this T; the solver variable itself
             # is q^2 f.
-            f_eq = self._species.f_eq(self._m / x, q)
+            f_eq = species.f_eq(self._m / x, q)
 
             coeff = float(self._bg.redshift_coeff(self._m / x))
 
@@ -410,7 +409,7 @@ class Model:
             dfq_x = (
                 coeff * (q * dfdq - 2 * fq)
                 + q**2
-                * (self._CI(x, q, fq, f_eq) / (2 * self._g * eq))
+                * (self._CI(x, q, fq, f_eq) / (2 * species.g * eq))
                 / self._bg.H_t(self._m / x)
             ) / x
 
@@ -428,8 +427,8 @@ class Model:
         total_time = time.time() - start_time
         logger.info(f"solve_fBE completed in {total_time:.2f} seconds")
         self._fbe_result = FBEResult(
-            x=x, q=q, q2f=np.transpose(fBE_sol.y), m=self._m, mDM=self._mDM,
-            g_dof=self._g, p_type=self._p_type, background=self._bg,
+            x=x, q=q, q2f=np.transpose(fBE_sol.y), m=self._m, mDM=species.mass,
+            g_dof=species.g, p_type=species.statistics, background=self._bg,
             info=SolverInfo.from_solution(fBE_sol, solver_options, total_time),
         )
         return self._fbe_result
